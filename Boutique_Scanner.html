@@ -1749,7 +1749,7 @@ input,select{font-family:inherit}
   <div class="pos-topbar">
     <div class="pos-topbar-left">
       <div class="pos-brand-dot">🔒</div>
-      <span class="pos-brand-text">Admin <small style="opacity:.6;font-weight:500;font-size:11px">v29-nov-b</small></span>
+      <span class="pos-brand-text">Admin <small style="opacity:.6;font-weight:500;font-size:11px">v29-nov-c</small></span>
     </div>
     <div class="pos-topbar-right">
       <button class="btn-sm btn-outline" onclick="goBack()">← Back</button>
@@ -4866,7 +4866,27 @@ function lblSearchKey(ev){
   const v = ev.target.value.trim(); if(!v) return;
   const r = _lblFind(v);
   if(r.length === 1 || (/^\d{6,}$/.test(v) && r.length)) lblPick(r[0].barcode);
-  else if(/^\d{6,}$/.test(v)) showToast('Code ' + v + ' : pas dans la liste des prix.', 3500);
+  else if(/^\d{6,}$/.test(v)){ ev.target.value = ''; lblSearch(''); ncFromLabel(v); }
+}
+// 29 Nov 2026: a code scanned in « Étiquettes » that is not in the catalogue
+// opens « Nouveaux produits » on it (name, photo, price → its label is queued
+// at once). Already waiting there → its fiche; otherwise it is added like a
+// « Scan direct » (1 item, in the label's store) and online search starts.
+async function ncFromLabel(code){
+  if(!syncUrl || !writeKey){ showToast('Code ' + code + ' : pas dans la liste des prix.', 3500); return; }
+  const k = _bcKeyClient(code);
+  const wasOpen = document.getElementById('nc-modal').classList.contains('open');
+  if(!wasOpen) openNewCodes(false);
+  if(!_nc.loadedAt) await loadNewCodes(true);
+  let it = _nc.items.find(x => _bcKeyClient(x.barcode) === k && x.status !== 'Ajouté' && x.type !== 'Connu');
+  if(!it){
+    const st = _lblOpt && _lblOpt.store ? _lblOpt.store : 'Store 1';
+    _ncd.loc = ['Store 1', 'Store 2', 'Warehouse'].indexOf(st) >= 0 ? st : 'Store 1';
+    ncDirectScan(code);
+    it = _nc.items.find(x => _bcKeyClient(x.barcode) === k);
+    showToast('🆕 ' + code + ' : nouveau produit — choisissez le nom, la photo et le prix', 4500);
+  } else showToast('🆕 ' + code + ' : déjà dans les nouveaux produits', 3000);
+  if(it){ _ncView = 'fiche'; _nc.tab = 'todo'; _nc.cur = it.barcode; _nc.keep = null; const s = document.getElementById('nc-search'); if(s) s.value = ''; renderNewCodes(); }
 }
 
 // ── Card ──
