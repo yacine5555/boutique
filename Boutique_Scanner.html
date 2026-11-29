@@ -318,6 +318,9 @@ input,select{font-family:inherit}
 .nc-lbl-hd{display:flex;align-items:center;gap:8px;position:sticky;top:0;background:#fff;padding:4px 0 8px;z-index:2}
 .nc-lbl-hd b{flex:1;font-size:16px}.nc-lbl-hd button{border:0;background:#f1f5f9;border-radius:8px;padding:6px 10px;cursor:pointer}
 #nc-lbl .lbl-row{flex-wrap:wrap}
+.nc-cost{align-items:center;flex-wrap:wrap}
+.nc-hint{font-size:13px;color:#475569;display:inline-flex;gap:6px;align-items:center}
+.nc-hint button{border:1.5px solid #86efac;background:#f0fdf4;color:#166534;border-radius:8px;padding:5px 9px;font-weight:700;cursor:pointer}
 #reorg-tile.paused{background:#c2410c;color:#fff;animation:reorgPulse 1.6s infinite}
 @keyframes reorgPulse{50%{box-shadow:0 0 0 6px rgba(194,65,12,.25)}}
 .reorg-ov{display:none;position:fixed;inset:0;z-index:900;background:#fff7ed;flex-direction:column}
@@ -1749,7 +1752,7 @@ input,select{font-family:inherit}
   <div class="pos-topbar">
     <div class="pos-topbar-left">
       <div class="pos-brand-dot">🔒</div>
-      <span class="pos-brand-text">Admin <small style="opacity:.6;font-weight:500;font-size:11px">v29-nov-c</small></span>
+      <span class="pos-brand-text">Admin <small style="opacity:.6;font-weight:500;font-size:11px">v29-nov-d</small></span>
     </div>
     <div class="pos-topbar-right">
       <button class="btn-sm btn-outline" onclick="goBack()">← Back</button>
@@ -5684,6 +5687,40 @@ function ncStaffOpen(){
   if(_ncView !== 'fiche') _ncView = 'fiche';
   openNewCodes(true);
 }
+// 29 Nov 2026: purchase cost on the « Nouveaux produits » fiche (and in
+// « 💰 À mettre un prix »): $ or F CFA, saved in Product Master (Code GS
+// updateCost) right after the product is added. Formula price shown for $.
+function _ncCostRow(bc, d){
+  const b = _ncEsc(bc);
+  return '<div class="ncf-row nc-cost"><input class="nc-in ncf-big" id="nc-c-' + b + '" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Coût d’achat" value="' + _ncEsc(d.c || '') + '" oninput="ncDraft(\'' + b + '\',\'c\',this.value);_ncCostHint(\'' + b + '\')" style="max-width:150px">' +
+    '<select class="nc-in ncf-big" style="max-width:96px" onchange="ncDraft(\'' + b + '\',\'cur\',this.value);try{localStorage.setItem(\'nc_cost_cur\',this.value)}catch(e){};_ncCostHint(\'' + b + '\')"><option value="USD"' + (d.cur !== 'CFA' ? ' selected' : '') + '>$ US</option><option value="CFA"' + (d.cur === 'CFA' ? ' selected' : '') + '>F CFA</option></select>' +
+    '<span class="nc-hint" id="nc-h-' + b + '">' + _ncCostHintTxt(bc) + '</span></div>';
+}
+function _ncFormula(usd){ return Math.round(usd * 1.0825 * 1200 / 500) * 500; }
+function _ncCostHintTxt(bc){
+  const d = _ncD(bc), c = Number(String(d.c || '').replace(',', '.')), p = Number(d.p) || 0;
+  if(!(c > 0)) return '';
+  const cfa = d.cur === 'CFA' ? c : c * 600;
+  let h = '';
+  if(d.cur !== 'CFA'){ const f = _ncFormula(c); h += '<button type="button" onclick="_ncUseFormula(\'' + _ncEsc(bc) + '\',' + f + ')">Formule : ' + formatCFA(f) + '</button>'; }
+  if(p > 0) h += ' <b>×' + (p / cfa).toFixed(2) + '</b>';
+  return h;
+}
+function _ncCostHint(bc){ const el = document.getElementById('nc-h-' + bc); if(el) el.innerHTML = _ncCostHintTxt(bc); }
+function _ncUseFormula(bc, f){
+  ncDraft(bc, 'p', String(f));
+  const i = document.getElementById('nc-p-' + bc) || document.getElementById('nc-pr-' + bc); if(i) i.value = f;
+  _ncCostHint(bc);
+}
+async function _ncSaveCost(bc){
+  const d = _ncD(bc), raw = String(d.c || '').replace(',', '.').trim();
+  if(!raw || !(Number(raw) > 0) || !productSyncUrl) return true;
+  try {
+    const r = await _postProductSync({ key: writeKey, action: 'updateCost', barcode: bc, cost: Number(raw), currency: d.cur === 'CFA' ? 'CFA' : 'USD', by: currentEmployee || 'Admin' });
+    if(!r || !r.success) throw new Error((r && (r.error || r.message)) || 'refusé');
+    return true;
+  } catch(e){ showToast('⚠ Coût non enregistré : ' + (e && e.message || e) + ' — collez « LATEST - Code GS » ?', 7000); return false; }
+}
 function ncCopy(bc, what){
   const it = _nc.items.find(x => x.barcode === bc); if(!it) return;
   const t = what === 'name' ? _ncBaseName(it) : String(it.barcode);
@@ -5700,6 +5737,7 @@ async function ncSetPrice(bc){
     if(!d || !d.success) throw new Error((d && (d.error || d.message)) || 'refusé');
     it.price = price; PRODUCT_PRICES[bc] = price; try { localStorage.setItem('bc_psync_prices', JSON.stringify(PRODUCT_PRICES)); } catch(e){}
     try { labelQueueAdd(bc, it.name, price, 1, true); } catch(e){}
+    _ncSaveCost(bc);
     showToast('✅ ' + it.name + ' : ' + formatCFA(price) + ' · étiquette prête', 3500);
   } catch(e){ showToast('❌ Prix non enregistré : ' + (e && e.message || e), 6000); }
   delete _nc.busy[bc]; renderNewCodes(); _ncCard(); try { _ncTileBadge(); } catch(e){}
@@ -5777,7 +5815,8 @@ function _renderNewCodes(){
       const bc = _ncEsc(it.barcode), img = (typeof PROD_IMAGES !== 'undefined' && PROD_IMAGES[_bcKeyClient(it.barcode)]) || '';
       return '<div class="ex-row" style="align-items:center;gap:10px">' + (img ? '<img src="' + _ncEsc(img) + '" alt="" style="width:54px;height:54px;object-fit:contain;border-radius:8px;background:#fff">' : '<div style="width:54px"></div>') +
         '<div style="flex:1"><b>' + _ncEsc(it.name) + '</b><div class="dlv-dim">' + bc + ' · ' + _ncEsc((it.store || 'Balkuy') + (it.zone ? ' · ' + it.zone : '')) + ' · ×' + it.qty + (it.note ? ' · ' + _ncEsc(it.note) : '') + '</div></div>' +
-        '<input class="nc-in" id="nc-pr-' + bc + '" type="number" min="0" inputmode="numeric" placeholder="Prix CFA" style="width:120px" onkeydown="if(event.key===\'Enter\'){event.preventDefault();ncSetPrice(\'' + bc + '\')}">' +
+        '<div style="display:flex;flex-direction:column;gap:4px">' + _ncCostRow(it.barcode, _ncD(it.barcode)) + '</div>' +
+        '<input class="nc-in" id="nc-pr-' + bc + '" type="number" min="0" inputmode="numeric" placeholder="Prix CFA" style="width:120px" oninput="ncDraft(\'' + bc + '\',\'p\',this.value);_ncCostHint(\'' + bc + '\')" onkeydown="if(event.key===\'Enter\'){event.preventDefault();ncSetPrice(\'' + bc + '\')}">' +
         '<button class="pim-ok" style="flex:none" ' + (_nc.busy[it.barcode] ? 'disabled ' : '') + 'onclick="ncSetPrice(\'' + bc + '\')">OK</button></div>';
     }).join('') + '</div>' : '<div class="dlv-dim" style="padding:20px;text-align:center">Tous les produits ajoutés ont un prix 👍</div>';
     document.getElementById('nc-foot').textContent = list.length > shown.length ? shown.length + ' sur ' + list.length + ' affichés.' : '';
@@ -5801,7 +5840,8 @@ function _renderNewCodes(){
   }
   document.getElementById('nc-foot').textContent = list.length > shown.length ? shown.length + ' sur ' + list.length + ' affichés — traitez ceux-ci, ou cherchez.' : '';
 }
-function _ncD(bc){ return _nc.draft[bc] || (_nc.draft[bc] = { n: '', s: '', p: '' }); }
+function _ncD(bc){ return _nc.draft[bc] || (_nc.draft[bc] = { n: '', s: '', p: '', c: '', cur: _ncCostCur() }); }
+function _ncCostCur(){ try { return localStorage.getItem('nc_cost_cur') || 'USD'; } catch(e){ return 'USD'; } }
 function ncDraft(bc, f, v){ _ncD(bc)[f] = v; }
 function _ncTile(it){
   const bc = _ncEsc(it.barcode), busy = !!_nc.busy[it.barcode], done = it.status === 'Ajouté', d = _ncD(it.barcode);
@@ -5963,7 +6003,8 @@ function _ncRenderFiche(list, grid){
     R += '<div class="ncf-lbl">Teinte / couleur (regardez le produit)</div>';
     if(sh.length) R += '<div class="ncf-chips">' + sh.map(s => '<button type="button" class="' + (_ncNorm(d.s) === _ncNorm(s) ? 'on' : '') + '" onclick="ncDraft(\'' + bc + '\',\'s\',' + _ncEsc(JSON.stringify(s)) + ');renderNewCodes()">' + _ncEsc(s) + '</button>').join('') + '</div>';
     R += '<div class="ncf-row"><input class="nc-in ncf-big" id="nc-s-' + bc + '" placeholder="Teinte, ex. 120 Classic Ivory" value="' + _ncEsc(d.s) + '" oninput="ncDraft(\'' + bc + '\',\'s\',this.value)">' +
-         '<input class="nc-in ncf-big" id="nc-p-' + bc + '" type="number" min="0" inputmode="numeric" placeholder="' + (_nc.staff ? 'Prix (vide = le patron)' : 'Prix CFA') + '" value="' + _ncEsc(d.p) + '" oninput="ncDraft(\'' + bc + '\',\'p\',this.value)" onkeydown="if(event.key===\'Enter\'){event.preventDefault();ncAdd(\'' + bc + '\')}" style="max-width:170px"></div>';
+         '<input class="nc-in ncf-big" id="nc-p-' + bc + '" type="number" min="0" inputmode="numeric" placeholder="' + (_nc.staff ? 'Prix (vide = le patron)' : 'Prix CFA') + '" value="' + _ncEsc(d.p) + '" oninput="ncDraft(\'' + bc + '\',\'p\',this.value);_ncCostHint(\'' + bc + '\')" onkeydown="if(event.key===\'Enter\'){event.preventDefault();ncAdd(\'' + bc + '\')}" style="max-width:170px"></div>';
+    if(!_nc.staff) R += _ncCostRow(it.barcode, d);
     if(_nc.last) R += '<button type="button" class="nc-same" onclick="ncSame(\'' + bc + '\')">↳ Même produit que le dernier : ' + _ncEsc(_nc.last.product) + (_nc.last.price ? ' · ' + _ncEsc(formatCFA(_nc.last.price)) : '') + ' — il ne reste que la teinte</button>';
     R += '<div class="pim-btns ncf-act"><button class="pim-ok" ' + (busy ? 'disabled ' : '') + 'onclick="ncAdd(\'' + bc + '\')">✓ Ajouter' + (main ? ' avec cette photo' : '') + '</button>' +
          (it.status === 'Ignoré' ? '<button class="pim-lnk" onclick="ncSkip(\'' + bc + '\',true)">↩ Remettre</button>' : '<button class="pim-bad" ' + (busy ? 'disabled ' : '') + 'onclick="ncSkip(\'' + bc + '\')">Ignorer</button>') + '</div>';
@@ -6097,6 +6138,7 @@ async function ncAdd(bc){
     const r = await _ncPostJ({ action: 'addNewCode', barcode: bc, name: name, price: price || '', photo: photo, by: currentEmployee || 'Admin' });
     if(!r || !r.success) throw new Error((r && r.error) || 'refusé');
     it.status = 'Ajouté'; it.name = name; it.price = price || null; it.note = r.warning || '';
+    _ncSaveCost(bc);
     _nc.last = { product: product, price: price || null };
     if(photo && !photo.data){ PROD_IMAGES[_bcKeyClient(bc)] = photo.thumb || photo.img; }
     if(photo && photo.data && !r.photoSaved) showToast('⚠ Photo importée non enregistrée : collez le nouveau script des ventes (POS RECEIVER) et redéployez.', 7000);
