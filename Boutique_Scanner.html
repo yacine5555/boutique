@@ -303,6 +303,12 @@ input,select{font-family:inherit}
 .ph-link button{background:#6d28d9;color:#fff;border:0;border-radius:12px;padding:0 18px;font-size:17px;font-weight:800}
 .ph-done{font-size:44px;text-align:center;padding:30px 10px;color:#166534;font-weight:900}
 .ph-small{font-size:13px;color:#6b7280;margin-top:6px}
+#nc-modal.nc-staff #nc-direct-btn,#nc-modal.nc-staff .ncf-act .pim-bad,#nc-modal.nc-staff .nc-tile .pim-bad{display:none}
+.ncf-help{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:10px 0 4px;padding:8px 10px;background:#f5f3ff;border-radius:10px;font-size:13px}
+.ncf-help span{font-weight:700;color:#5b21b6;margin-right:4px}
+.ncf-help button,.ncf-help a{background:#fff;border:1.5px solid #c4b5fd;color:#4c1d95;border-radius:8px;padding:6px 10px;font-weight:700;font-size:13px;text-decoration:none;cursor:pointer}
+.ph-till{position:fixed;left:14px;bottom:14px;z-index:60;background:#6d28d9;color:#fff;border:0;border-radius:99px;padding:10px 16px;font-weight:800;font-size:14px;box-shadow:0 4px 14px rgba(0,0,0,.2);cursor:pointer;display:none}
+.pos-tile .nc-n{position:absolute;top:6px;right:8px;background:#dc2626;color:#fff;border-radius:99px;font-size:12px;font-weight:800;padding:1px 7px}
 #reorg-tile.paused{background:#c2410c;color:#fff;animation:reorgPulse 1.6s infinite}
 @keyframes reorgPulse{50%{box-shadow:0 0 0 6px rgba(194,65,12,.25)}}
 .reorg-ov{display:none;position:fixed;inset:0;z-index:900;background:#fff7ed;flex-direction:column}
@@ -1583,6 +1589,7 @@ input,select{font-family:inherit}
             <button class="pos-tile" style="--c:#a3165f" onclick="openCustomerDisplay()"><span class="i">🖥</span><span class="l">Écran client</span></button>
             <button class="pos-tile" id="reorg-tile" style="--c:#c2410c" onclick="reorgStart()"><span class="i">🔄</span><span class="l">Réorganisation</span></button>
             <button class="pos-tile" style="--c:#6d28d9" onclick="phOpen()"><span class="i">📸</span><span class="l">Photos à faire</span></button>
+            <button class="pos-tile" style="--c:#0f766e;position:relative" onclick="ncStaffOpen()"><span class="i">🆕</span><span class="l">Nouveaux produits</span><span class="nc-n" id="nc-tile-n" style="display:none"></span></button>
           </div>
         </div>
       </div>
@@ -1733,7 +1740,7 @@ input,select{font-family:inherit}
   <div class="pos-topbar">
     <div class="pos-topbar-left">
       <div class="pos-brand-dot">🔒</div>
-      <span class="pos-brand-text">Admin <small style="opacity:.6;font-weight:500;font-size:11px">v28-nov-b</small></span>
+      <span class="pos-brand-text">Admin <small style="opacity:.6;font-weight:500;font-size:11px">v29-nov-a</small></span>
     </div>
     <div class="pos-topbar-right">
       <button class="btn-sm btn-outline" onclick="goBack()">← Back</button>
@@ -1932,7 +1939,7 @@ input,select{font-family:inherit}
         <div style="font-size:12px;color:var(--ink3);margin-bottom:8px">
           1. Collez tous les scans (doublons compris = quantité) dans l'onglet « Codes scannés » du Sheet des ventes.
           2. « Traiter » : stock Balkuy mis à jour pour les produits connus, recherche des noms + photos pour les nouveaux.
-          3. « Valider » : choisir le bon nom, la teinte, le prix, la photo → ajouté au catalogue avec son stock.
+          3. « Valider » : choisir le bon nom, la teinte, la photo (prix facultatif) → ajouté au catalogue avec son stock. Le personnel peut le faire depuis la caisse (tuile 🆕 Nouveaux produits) ; vous mettez les prix dans « 💰 À mettre un prix ».
         </div>
         <div class="pim-sum" id="nc-card-sum"><span>…</span></div>
         <div style="display:flex;gap:6px;flex-wrap:wrap">
@@ -5542,7 +5549,9 @@ if(navigator.usb && navigator.usb.addEventListener){
 //  a whole range of shades goes fast.
 // ══════════════════════════════════════════
 const NC_TABS = [
-  ['todo', 'À valider', it => it.type !== 'Connu' && ['Suggestions', 'Introuvable', 'À nommer'].indexOf(it.status) >= 0],
+  ['todo', 'À valider', it => _ncTodo(it)],
+  ['price', '💰 À mettre un prix', it => _ncNeedPrice(it)],
+  ['bad', '⚠ À rescanner', it => _ncBad(it)],
   ['wait', 'En recherche', it => it.status === 'À chercher'],
   ['added', 'Ajoutés', it => it.status === 'Ajouté'],
   ['known', 'Déjà connus (stock appliqué)', it => it.type === 'Connu'],
@@ -5571,12 +5580,38 @@ async function loadNewCodes(force){
   if(!force && Date.now() - _nc.loadedAt < 60000){ _ncCard(); return; }
   try {
     const d = await (await fetch(_ncUrl('action=getNewCodes'), { cache: 'no-store' })).json();
-    if(d && d.success){ _nc.items = d.items || []; _nc.sum = d; _nc.loadedAt = Date.now(); }
+    if(d && d.success){ _nc.items = d.items || []; _nc.items.forEach(it => { try { _ncCleanSugg(it); } catch(e){} }); _nc.sum = d; _nc.loadedAt = Date.now(); }
   } catch(e){}
-  _ncCard();
+  _ncCard(); try { _ncTileBadge(); } catch(e){}
   if(document.getElementById('nc-modal').classList.contains('open')) renderNewCodes();
 }
 function _ncCounts(){ const c = {}; NC_TABS.forEach(t => c[t[0]] = _nc.items.filter(t[2]).length); return c; }
+// 29 Nov 2026: clearer lists. A code too short / too long is a bad scan (⚠ À
+// rescanner); a product already in the catalogue meanwhile leaves « À valider »;
+// a product added without price goes to « 💰 À mettre un prix » (1981 only).
+function _ncOpen_(it){ return it.type !== 'Connu' && ['Suggestions', 'Introuvable', 'À nommer'].indexOf(it.status) >= 0; }
+function _ncBad(it){
+  if(!_ncOpen_(it) || it.type === 'Interne') return false;
+  const d = String(it.barcode || '').replace(/\D/g, '');
+  return it.type === 'Invalide' || d.length < 8 || d.length > 14;
+}
+function _ncNowKnown(it){ try { return !!lookupBarcode(String(it.barcode)); } catch(e){ return false; } }
+function _ncTodo(it){ return _ncOpen_(it) && !_ncBad(it) && !_ncNowKnown(it); }
+function _ncNeedPrice(it){
+  if(it.status !== 'Ajouté' || Number(it.price) > 0) return false;
+  const k = String(it.barcode);
+  try { const p = (typeof PRODUCT_PRICES !== 'undefined') && (PRODUCT_PRICES[k] || PRODUCT_PRICES[_bcKeyClient(k)]); if(Number(p) > 0) return false; } catch(e){}
+  try { const r = (_plAll || []).find(x => _bcKeyClient(x.barcode) === _bcKeyClient(k)); if(r && Number(r.m || r.s1 || r.s2) > 0) return false; } catch(e){}
+  return true;
+}
+const NC_JUNK = /\b(isbn|upcitemdb|barcode ?lookup|upc ?lookup|ean ?search|search results?|untitled|not found|unknown product)\b|^\W|\.com\s*$/i;
+const NC_OFFTOPIC = /\b(valve|brass|screw|bolt|wrench|drill|paperback|hardcover|novel|book|dvd|blu-?ray|auto ?parts?|gasket|bearing|fitting|hose|plumbing|tire|toner|cartridge|bundle black)\b/i;
+function _ncCleanSugg(it){
+  const sg = (it.sugg || []).filter(x => x && x.name && x.name.length >= 6 && !NC_JUNK.test(x.name));
+  sg.sort((a, b) => (NC_OFFTOPIC.test(a.name) ? 1 : 0) - (NC_OFFTOPIC.test(b.name) ? 1 : 0));
+  it.sugg = sg;
+}
+function _ncZoneKey(it){ return String(it.store || it.location || 'Balkuy') + '|' + String(it.zone || '~'); }
 function _ncCard(){
   const el = document.getElementById('nc-card-sum'); if(!el) return;
   if(!_nc.sum){ el.innerHTML = '<span>' + (syncUrl ? 'Pas encore de données — collez les scans puis « Traiter »' : 'Configurez d\'abord Sales Sync') + '</span>'; return; }
@@ -5608,28 +5643,83 @@ async function ncProcess(){
   } catch(e){ showToast('⚠ ' + (e && e.message || e), 7000); }
   if(b){ b.disabled = false; b.textContent = '⚙️ Traiter les codes scannés'; }
 }
-function openNewCodes(){ document.getElementById('nc-modal').classList.add('open'); renderNewCodes(); loadNewCodes(true); }
+function openNewCodes(staff){
+  _nc.staff = !!staff;
+  const m = document.getElementById('nc-modal'); m.classList.toggle('nc-staff', _nc.staff);
+  if(_nc.staff && ['price', 'bad', 'skip', 'known'].indexOf(_nc.tab) >= 0) _nc.tab = 'todo';
+  m.classList.add('open'); renderNewCodes(); loadNewCodes(true);
+}
+function ncStaffOpen(){
+  if(typeof currentTxn !== 'undefined' && currentTxn && (currentTxn.items || []).length){ showToast('⚠ Terminez d\'abord la vente en cours', 4000); return; }
+  if(!syncUrl || !writeKey){ showToast('⚠ Liens ou clé manquants sur cet ordinateur', 4000); return; }
+  if(_ncView !== 'fiche') _ncView = 'fiche';
+  openNewCodes(true);
+}
+function ncCopy(bc, what){
+  const it = _nc.items.find(x => x.barcode === bc); if(!it) return;
+  const t = what === 'name' ? _ncBaseName(it) : String(it.barcode);
+  try { navigator.clipboard.writeText(t).then(() => showToast('📋 Copié : ' + t, 2500), () => prompt('Copiez :', t)); } catch(e){ prompt('Copiez :', t); }
+}
+async function ncSetPrice(bc){
+  const it = _nc.items.find(x => x.barcode === bc); if(!it || _nc.busy[bc]) return;
+  const inp = document.getElementById('nc-pr-' + bc), price = Math.round(Number(inp && inp.value) || 0);
+  if(!(price > 0)){ showToast('⚠ Tapez le prix', 3000); return; }
+  if(priceNeedsDigitWarning(price) && !confirm(formatCFA(price) + ' : plus de 6 chiffres. Confirmer ?')) return;
+  _nc.busy[bc] = true; renderNewCodes();
+  try {
+    const d = await _postProductSync({ key: writeKey, action: 'updatePrice', barcode: bc, newPrice: price, location: storeBranding.name || '', session: currentEmployee || '', app: 'Scanner (Nouveaux produits)' });
+    if(!d || !d.success) throw new Error((d && (d.error || d.message)) || 'refusé');
+    it.price = price; PRODUCT_PRICES[bc] = price; try { localStorage.setItem('bc_psync_prices', JSON.stringify(PRODUCT_PRICES)); } catch(e){}
+    try { labelQueueAdd(bc, it.name, price, 1, true); } catch(e){}
+    showToast('✅ ' + it.name + ' : ' + formatCFA(price) + ' · étiquette prête', 3500);
+  } catch(e){ showToast('❌ Prix non enregistré : ' + (e && e.message || e), 6000); }
+  delete _nc.busy[bc]; renderNewCodes(); _ncCard(); try { _ncTileBadge(); } catch(e){}
+}
+function _ncTileBadge(){
+  const b = document.getElementById('nc-tile-n'); if(!b) return;
+  const n = _nc.items.filter(_ncTodo).length; b.textContent = n ? String(n) : ''; b.style.display = n ? '' : 'none';
+}
 function closeNewCodes(){ document.getElementById('nc-modal').classList.remove('open'); }
 function ncSetTab(t){ _nc.tab = t; _nc.keep = null; renderNewCodes(); }
 function _ncNorm(s){ return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
 function renderNewCodes(){ _keepFocus(_renderNewCodes); }
 function _renderNewCodes(){
   const c = _ncCounts();
-  document.getElementById('nc-tabs').innerHTML = NC_TABS.map(t => '<button type="button" class="cat-tab' + (t[0] === _nc.tab ? ' on' : '') + '" onclick="ncSetTab(\'' + t[0] + '\')">' + t[1] + ' (' + c[t[0]] + ')</button>').join('');
+  document.getElementById('nc-tabs').innerHTML = NC_TABS.filter(t => !_nc.staff || ['todo', 'wait', 'added'].indexOf(t[0]) >= 0).map(t => '<button type="button" class="cat-tab' + (t[0] === _nc.tab ? ' on' : '') + '" onclick="ncSetTab(\'' + t[0] + '\')">' + t[1] + ' (' + c[t[0]] + ')</button>').join('');
   const q = String(document.getElementById('nc-search').value || '').trim();
   const byCode = isBarcodeQuery(q);
   const tab = NC_TABS.find(t => t[0] === _nc.tab) || NC_TABS[0];
   let list = byCode ? _nc.items.filter(it => bcSearchMatch(it.barcode, q))
     : _nc.items.filter(tab[2]).filter(it => !q || _ncNorm(it.name + ' ' + ((it.sugg[0] || {}).name || '')).indexOf(_ncNorm(q)) >= 0 || bcSearchMatch(it.barcode, q));
   // similar products next to each other (same first suggested name / product)
-  list = list.slice().sort((a, b) => _ncNorm(a.name || (a.sugg[0] || {}).name || 'zzz').localeCompare(_ncNorm(b.name || (b.sugg[0] || {}).name || 'zzz')));
+  list = list.slice().sort((a, b) => _ncZoneKey(a).localeCompare(_ncZoneKey(b)) || _ncNorm(a.name || (a.sugg[0] || {}).name || 'zzz').localeCompare(_ncNorm(b.name || (b.sugg[0] || {}).name || 'zzz')));
   const shown = list.slice(0, 60);
   const grid = document.getElementById('nc-grid');
   _ncViewBtns();
-  if(_ncView === 'fiche' && (_nc.tab !== 'known' || byCode)){
+  if(_ncView === 'fiche' && (['known', 'price', 'bad'].indexOf(_nc.tab) < 0 || byCode)){
     if(byCode && list.length && !list.some(x => x.barcode === _nc.cur)) _nc.cur = list[0].barcode;
     _ncRenderFiche(list, grid);
     document.getElementById('nc-foot').textContent = byCode && !list.length ? 'Code ' + q + ' : pas dans les scans.' : '';
+    return;
+  }
+  if(_nc.tab === 'price' && !byCode){
+    grid.className = '';
+    grid.innerHTML = shown.length ? '<div class="pl-scroll">' + shown.map(it => {
+      const bc = _ncEsc(it.barcode), img = (typeof PROD_IMAGES !== 'undefined' && PROD_IMAGES[_bcKeyClient(it.barcode)]) || '';
+      return '<div class="ex-row" style="align-items:center;gap:10px">' + (img ? '<img src="' + _ncEsc(img) + '" alt="" style="width:54px;height:54px;object-fit:contain;border-radius:8px;background:#fff">' : '<div style="width:54px"></div>') +
+        '<div style="flex:1"><b>' + _ncEsc(it.name) + '</b><div class="dlv-dim">' + bc + ' · ' + _ncEsc((it.store || 'Balkuy') + (it.zone ? ' · ' + it.zone : '')) + ' · ×' + it.qty + (it.note ? ' · ' + _ncEsc(it.note) : '') + '</div></div>' +
+        '<input class="nc-in" id="nc-pr-' + bc + '" type="number" min="0" inputmode="numeric" placeholder="Prix CFA" style="width:120px" onkeydown="if(event.key===\'Enter\'){event.preventDefault();ncSetPrice(\'' + bc + '\')}">' +
+        '<button class="pim-ok" style="flex:none" ' + (_nc.busy[it.barcode] ? 'disabled ' : '') + 'onclick="ncSetPrice(\'' + bc + '\')">OK</button></div>';
+    }).join('') + '</div>' : '<div class="dlv-dim" style="padding:20px;text-align:center">Tous les produits ajoutés ont un prix 👍</div>';
+    document.getElementById('nc-foot').textContent = list.length > shown.length ? shown.length + ' sur ' + list.length + ' affichés.' : '';
+    return;
+  }
+  if(_nc.tab === 'bad' && !byCode){
+    grid.className = '';
+    grid.innerHTML = shown.length ? '<div class="dlv-dim" style="margin:4px 0 8px">Ces codes sont trop courts ou trop longs : le scan a mal lu. Retrouvez le produit (zone indiquée), rescannez-le avec 📷 Scan direct, puis touchez « Ignorer » ici.</div><div class="pl-scroll">' + shown.map(it =>
+      '<div class="ex-row"><div style="flex:1"><b>⚠ ' + _ncEsc(it.barcode) + '</b><div class="dlv-dim">' + _ncEsc((it.store || 'Balkuy') + (it.zone ? ' · ' + it.zone : '')) + ' · ×' + it.qty + ((it.sugg[0] || {}).name ? ' · ' + _ncEsc(it.sugg[0].name) : '') + '</div></div>' +
+      '<button class="pim-bad" style="flex:none" onclick="ncSkip(\'' + _ncEsc(it.barcode) + '\')">Ignorer</button></div>').join('') + '</div>' : '<div class="dlv-dim" style="padding:20px;text-align:center">Aucun code douteux 👍</div>';
+    document.getElementById('nc-foot').textContent = '';
     return;
   }
   if(_nc.tab === 'known' && !byCode){
@@ -5804,13 +5894,16 @@ function _ncRenderFiche(list, grid){
     R += '<div class="ncf-lbl">Teinte / couleur (regardez le produit)</div>';
     if(sh.length) R += '<div class="ncf-chips">' + sh.map(s => '<button type="button" class="' + (_ncNorm(d.s) === _ncNorm(s) ? 'on' : '') + '" onclick="ncDraft(\'' + bc + '\',\'s\',' + _ncEsc(JSON.stringify(s)) + ');renderNewCodes()">' + _ncEsc(s) + '</button>').join('') + '</div>';
     R += '<div class="ncf-row"><input class="nc-in ncf-big" id="nc-s-' + bc + '" placeholder="Teinte, ex. 120 Classic Ivory" value="' + _ncEsc(d.s) + '" oninput="ncDraft(\'' + bc + '\',\'s\',this.value)">' +
-         '<input class="nc-in ncf-big" id="nc-p-' + bc + '" type="number" min="0" inputmode="numeric" placeholder="Prix CFA" value="' + _ncEsc(d.p) + '" oninput="ncDraft(\'' + bc + '\',\'p\',this.value)" onkeydown="if(event.key===\'Enter\'){event.preventDefault();ncAdd(\'' + bc + '\')}" style="max-width:150px"></div>';
+         '<input class="nc-in ncf-big" id="nc-p-' + bc + '" type="number" min="0" inputmode="numeric" placeholder="' + (_nc.staff ? 'Prix (vide = le patron)' : 'Prix CFA') + '" value="' + _ncEsc(d.p) + '" oninput="ncDraft(\'' + bc + '\',\'p\',this.value)" onkeydown="if(event.key===\'Enter\'){event.preventDefault();ncAdd(\'' + bc + '\')}" style="max-width:170px"></div>';
     if(_nc.last) R += '<button type="button" class="nc-same" onclick="ncSame(\'' + bc + '\')">↳ Même produit que le dernier : ' + _ncEsc(_nc.last.product) + (_nc.last.price ? ' · ' + _ncEsc(formatCFA(_nc.last.price)) : '') + ' — il ne reste que la teinte</button>';
     R += '<div class="pim-btns ncf-act"><button class="pim-ok" ' + (busy ? 'disabled ' : '') + 'onclick="ncAdd(\'' + bc + '\')">✓ Ajouter' + (main ? ' avec cette photo' : '') + '</button>' +
          (it.status === 'Ignoré' ? '<button class="pim-lnk" onclick="ncSkip(\'' + bc + '\',true)">↩ Remettre</button>' : '<button class="pim-bad" ' + (busy ? 'disabled ' : '') + 'onclick="ncSkip(\'' + bc + '\')">Ignorer</button>') + '</div>';
     if(busy) R += '<div class="ncf-pend">⏳ Enregistrement en cours… vous pouvez déjà passer au suivant.</div>';
     else if(_nc.err[it.barcode]) R += '<div class="ncf-fail">❌ Pas enregistré : ' + _ncEsc(_nc.err[it.barcode]) + ' — appuyez encore sur ✓ Ajouter.</div>';
   }
+  { const q = encodeURIComponent(String(_ncBaseName(it) || it.barcode).replace(/[\/|:;()\[\]"]+/g, ' ').replace(/\s+/g, ' ').trim());
+    R += '<div class="ncf-help"><span>Aucun nom ni photo ne va ?</span><button type="button" onclick="ncCopy(\'' + bc + '\',\'code\')">📋 Copier le code</button>' + (_ncBaseName(it) ? '<button type="button" onclick="ncCopy(\'' + bc + '\',\'name\')">📋 Copier le nom</button>' : '') +
+      '<a href="https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(it.barcode) + '" target="_blank" rel="noopener">🔎 Google (code)</a>' + (_ncBaseName(it) ? '<a href="https://www.google.com/search?tbm=isch&q=' + q + '" target="_blank" rel="noopener">🔎 Google (nom)</a>' : '') + '</div>'; }
   R += '<div class="pim-shop">' + _pimShopLinks({ name: _ncBaseName(it) || it.barcode, barcode: it.barcode }) + '</div>';
   R += '<div class="ncf-nav"><button type="button" ' + (idx > 0 ? 'onclick="ncGo(\'' + _ncEsc(list[idx - 1].barcode) + '\')"' : 'disabled') + '>← Précédent</button><span>' + (idx + 1) + ' / ' + list.length + (function(){ const n = Object.keys(_nc.busy).length, f = Object.keys(_nc.err).length; return (n ? ' · ⏳ ' + n + ' en cours' : '') + (f ? ' · <b style="color:var(--red)">❌ ' + f + ' à refaire</b>' : ''); })() + '</span><button type="button" ' + (idx < list.length - 1 ? 'onclick="ncGo(\'' + _ncEsc(list[idx + 1].barcode) + '\')"' : 'disabled') + '>Suivant →</button></div>';
   grid.innerHTML = '<div class="ncf"><div class="ncf-l">' + L + '</div><div class="ncf-r">' + R + '</div></div>';
@@ -8229,6 +8322,7 @@ function pushTxnToSheet(txn){
     saleDiscount: (txn.discount && txn.discount.amountOff)
       ? { amountOff: txn.discount.amountOff, by: txn.discount.appliedBy || '' } : null,
   };
+  try { _phTillNote(txn); } catch(e){}
   _scanPushQueue.push(payload);
   saveScanQueue();
   flushScanQueue();
@@ -15264,7 +15358,7 @@ async function phOpen(){
   _ph.wait = false; _phRender();
 }
 function phClose(){
-  document.getElementById('ph-ov').classList.remove('open');
+  document.getElementById('ph-ov').classList.remove('open'); try { _phTillBtn(); } catch(e){}
   const s = document.getElementById('scan-input'); if(s){ s.disabled = false; s.focus(); }
   try { loadProductImages(true); } catch(e){}
 }
@@ -15283,11 +15377,13 @@ async function _phBuild(){
     if(!rows[k].name && name) rows[k].name = name;
     return rows[k];
   };
+  // 0) sold at this till without a validated photo
+  { const o = _phTill(); Object.keys(o).forEach(k => { const t = o[k]; const row = add(t.bc, t.name, '', 2e6 + (t.n || 1)); if(row){ row.why = '🛒 Vendu à la caisse (' + (t.n || 1) + '×) — à faire en premier'; row.score = 2e6 + (t.n || 1); row.till = 1; } }); }
   // 1) best sellers (both stores, 90 days)
   if(_ph.sales) ['Store 1', 'Store 2'].forEach(st => Object.keys(_ph.sales[st] || {}).forEach(k => {
     const q = Number((_ph.sales[st][k] || [])[3]) || 0; if(q <= 0 || !/^\d{6,14}$/.test(k)) return;
     const row = add(k, '', '', 1e6 + q); if(!row) return;
-    row.sold = (row.sold || 0) + q; row.why = '🔥 Vendu ' + row.sold + ' fois en 3 mois'; row.score = 1e6 + row.sold;
+    row.sold = (row.sold || 0) + q; if(row.till) return; row.why = '🔥 Vendu ' + row.sold + ' fois en 3 mois'; row.score = 1e6 + row.sold;
   }));
   // 2) in stock in this store
   if(_ph.stock) Object.keys(_ph.stock).forEach(z => (_ph.stock[z].items || []).forEach(it => {
@@ -15307,6 +15403,31 @@ async function _phBuild(){
   _ph.loading = false;
 }
 function _phItem(){ return _ph.q.find(r => r.bc === _ph.cur) || null; }
+// 29 Nov 2026: products SOLD at the till without a validated photo come first
+// in « Photos à faire » (🛒), and a small purple button on the till counts them.
+function _phTill(){ try { const o = JSON.parse(localStorage.getItem('ph_till') || '{}'); const lim = Date.now() - 7 * 864e5; Object.keys(o).forEach(k => { if(!o[k] || o[k].at < lim) delete o[k]; }); return o; } catch(e){ return {}; } }
+function _phTillSave(o){ try { localStorage.setItem('ph_till', JSON.stringify(o)); } catch(e){} _phTillBtn(); }
+function _phTillNote(txn){
+  const list = Array.isArray(txn && txn.itemsList) ? txn.itemsList : [];
+  if(!list.length) return;
+  if(!_pim.loadedAt || Date.now() - _pim.loadedAt > 3600e3){ loadPhotoReview(true).then(() => _phTillNote(txn)).catch(() => {}); if(!_pim.loadedAt) return; }
+  const o = _phTill();
+  list.forEach(i => {
+    const bc = String(i && i.barcode || '').trim(); if(!/^\d{6,14}$/.test(bc)) return;
+    if(_phHasPhoto(bc)) return;
+    const k = _bcKeyClient(bc); o[k] = { bc: bc, name: i.name || '', at: Date.now(), n: ((o[k] || {}).n || 0) + 1 };
+  });
+  _phTillSave(o);
+}
+function _phTillBtn(){
+  let b = document.getElementById('ph-till-btn');
+  if(!b){ b = document.createElement('button'); b.id = 'ph-till-btn'; b.className = 'ph-till'; b.onclick = () => phOpen(); document.body.appendChild(b); }
+  const o = _phTill(); const n = Object.keys(o).filter(k => !_phHasPhoto(o[k].bc)).length;
+  b.textContent = '📸 ' + n + ' vendu' + (n > 1 ? 's' : '') + ' sans photo';
+  b.style.display = n ? 'block' : 'none';
+}
+setTimeout(() => { try { _phTillBtn(); } catch(e){} }, 4000);
+setTimeout(() => { try { if(navigator.onLine && syncUrl && writeKey && !_nc.loadedAt) loadNewCodes(true); } catch(e){} }, 20000);
 function phNext(){
   const i = _ph.q.findIndex(r => r.bc === _ph.cur);
   _ph.q = _ph.q.filter(r => !_phHasPhoto(r.bc));
@@ -15371,7 +15492,7 @@ function _phRender(){
   const it = _pimItem(r.bc), busy = !!_pim.busy[r.bc];
   if(_phHasPhoto(r.bc)){
     body.innerHTML = '<div class="ph-card" style="grid-column:1/-1"><div class="ph-name">' + _phEsc(r.name) + '</div><div class="ph-cur" style="height:320px"><img src="' + _phEsc(it.url) + '" alt=""></div><div class="ph-done">✅ Enregistrée</div></div>';
-    if(_ph.doneFlash !== r.bc){ _ph.doneFlash = r.bc; _phAddDone(); setTimeout(() => { if(_ph.cur === r.bc) phNext(); }, 1300); }
+    if(_ph.doneFlash !== r.bc){ _ph.doneFlash = r.bc; _phAddDone(); try { const o = _phTill(); delete o[_bcKeyClient(r.bc)]; _phTillSave(o); } catch(e){} setTimeout(() => { if(_ph.cur === r.bc) phNext(); }, 1300); }
     return;
   }
   const cur = it && it.url && it.status === 'Trouvé' ? it.url : '';
