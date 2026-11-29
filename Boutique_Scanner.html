@@ -1757,7 +1757,7 @@ input,select{font-family:inherit}
   <div class="pos-topbar">
     <div class="pos-topbar-left">
       <div class="pos-brand-dot">🔒</div>
-      <span class="pos-brand-text">Admin <small style="opacity:.6;font-weight:500;font-size:11px">v29-nov-f</small></span>
+      <span class="pos-brand-text">Admin <small style="opacity:.6;font-weight:500;font-size:11px">v29-nov-g</small></span>
     </div>
     <div class="pos-topbar-right">
       <button class="btn-sm btn-outline" onclick="goBack()">← Back</button>
@@ -15661,15 +15661,49 @@ function npOpen(code){
       host.innerHTML = th.length ? th.map(u => '<img src="' + _nsgEsc(u) + '" alt="" title="Choisir cette photo" onerror="this.remove()">').join('') : '<span class="dlv-dim">Aucune photo trouvée — utilisez Google Images.</span>';
       host.querySelectorAll('img').forEach(im => im.onclick = () => npSetPhoto(im.getAttribute('src')));
       if(th.length) npSetPhoto(th[0]);
+      document.querySelectorAll('#np-sugg button[data-i]').forEach(b => b.addEventListener('click', () => { _np.photo = ''; npFind(); }));
+      npFind(((d && d.candidates) || [])[0] && d.candidates[0].name);
     }).catch(() => {});
   } catch(e){}
 }
+let _npFindSeq = 0;
+async function npFind(alt){
+  const q = document.getElementById('np-name').value.trim() || String(alt || '').trim(), host = document.getElementById('np-thumbs');
+  if(q.length < 3){ host.innerHTML = '<span class="dlv-dim">Écrivez d’abord le nom, puis 🔄 Chercher.</span>'; return; }
+  if(!syncUrl || !writeKey) return;
+  const seq = ++_npFindSeq;
+  const keep = host.querySelector('img') ? host.innerHTML : ''; host.dataset.th0 = keep ? '1' : '';
+  if(!keep) host.innerHTML = '<span class="dlv-dim">🔎 Recherche de photos…</span>';
+  let d = null;
+  try { d = await (await fetch(syncUrl + (syncUrl.indexOf('?') >= 0 ? '&' : '?') + 'action=findPhotos&key=' + encodeURIComponent(writeKey) + '&q=' + encodeURIComponent(q), { cache: 'no-store' })).json(); } catch(e){}
+  if(seq !== _npFindSeq) return;
+  const list = (d && d.list) || [], th0 = host.dataset.th0 === '1';
+  if(!d || (!d.success && !list.length)){ if(th0) return; host.innerHTML = '<span class="dlv-dim">Recherche indisponible (collez « LATEST - POS RECEIVER » ?) — utilisez Google Images.</span>'; return; }
+  if(!list.length){ if(th0) return; host.innerHTML = '<span class="dlv-dim">' + (d.limit ? 'Quota de recherche atteint ce mois' : 'Aucune photo trouvée') + ' — utilisez Google Images.</span>'; return; }
+  host.innerHTML = list.map(c => '<img src="' + _nsgEsc(c.thumb || c.img) + '" data-full="' + _nsgEsc(c.img || c.thumb) + '" alt="" title="' + _nsgEsc(c.site || '') + '" onerror="this.remove()">').join('');
+  host.querySelectorAll('img').forEach(im => im.onclick = () => npSetPhoto(im.dataset.full, im.getAttribute('src')));
+  if(!_np.photo) npSetPhoto(list[0].img || list[0].thumb, list[0].thumb || list[0].img);
+}
+function npPaste(ev){
+  const it = [...((ev.clipboardData && ev.clipboardData.items) || [])].find(x => x.type && x.type.indexOf('image/') === 0);
+  if(!it) return; // text: handled by npLink
+  ev.preventDefault();
+  const f = it.getAsFile(), img = new Image(), url = URL.createObjectURL(f);
+  img.onload = () => {
+    const k = Math.min(1, 800 / Math.max(img.width, img.height)), cv = document.createElement('canvas');
+    cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+    cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url);
+    document.getElementById('np-link').value = '(image collée)';
+    npSetPhoto(cv.toDataURL('image/jpeg', 0.85));
+  };
+  img.src = url;
+}
 function npSetPhoto(u){
   _np.photo = String(u || '').trim();
-  document.querySelectorAll('#np-thumbs img').forEach(im => im.classList.toggle('on', im.getAttribute('src') === _np.photo));
+  document.querySelectorAll('#np-thumbs img').forEach(im => im.classList.toggle('on', (im.dataset.full || im.getAttribute('src')) === _np.photo));
   document.getElementById('np-photo').innerHTML = _np.photo ? '<img src="' + _nsgEsc(_np.photo) + '" alt="" onerror="this.parentNode.innerHTML=\'<span class=dlv-dim>⚠ Ce lien ne montre pas d’image.</span>\';_np.photo=\'\'"><span class="dlv-dim">Photo choisie · <a href="#" onclick="npSetPhoto(\'\');document.getElementById(\'np-link\').value=\'\';return false">enlever</a></span>' : '';
 }
-function npLink(v){ v = String(v || '').trim(); if(!v){ npSetPhoto(''); return; } if(/^https?:\/\/\S+$/i.test(v)) npSetPhoto(v); }
+function npLink(v){ v = String(v || '').trim(); if(!v){ npSetPhoto(''); return; } if(/^https?:\/\/\S+$/i.test(v) || /^data:image\//i.test(v)) npSetPhoto(v); }
 function npGoogle(){
   const n = document.getElementById('np-name').value.trim();
   window.open('https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(n || _np.bc), '_blank');
@@ -15706,7 +15740,7 @@ async function npSave(){
     BARCODE_DB[code] = { name: name, category: '', brand: '', unit: '' };
     if(priceOk){ PRODUCT_PRICES[code] = price; try { localStorage.setItem('bc_psync_prices', JSON.stringify(PRODUCT_PRICES)); } catch(e){} }
     (_plAll = _plAll || []).push({ barcode: code, name: name, m: priceOk ? price : null, s1: null, s2: null }); try { _plIndex(); } catch(e){}
-    if(_np.photo){ try { if(!_pimItem(code)) _pim.items.push({ barcode: code, name: name, status: 'À chercher', source: '', url: '', at: '', sugg: [] }); _pimPost(code, { link: _np.photo, name: name }); } catch(e){} }
+    if(_np.photo){ try { if(!_pimItem(code)) _pim.items.push({ barcode: code, name: name, status: 'À chercher', source: '', url: '', at: '', sugg: [] }); const ph = _np.photo; _pimPost(code, /^data:image\//i.test(ph) ? { data: ph.split(',')[1], type: (ph.match(/^data:([^;,]+)/) || [])[1] || 'image/jpeg', name: name } : { link: ph, name: name }); } catch(e){} }
     if(n > 0) labelQueueAdd(code, name, priceOk ? price : null, n, true);
     showToast('✅ ' + name + ' ajouté' + (priceOk ? ' · ' + formatCFA(price) : ' (prix non enregistré)') + (n ? ' · ' + n + ' étiquette(s) dans la liste' : ''), 4000);
     npClose();
@@ -16236,13 +16270,14 @@ closeSale = function(){
     <div class="np-code" id="np-code"></div>
     <div id="np-sugg" class="nsg"></div>
     <label class="dlv-lbl" for="np-name">Nom (marque + produit + taille)</label>
-    <input class="dlv-field" id="np-name" autocomplete="off" placeholder="ex. Kinder's BBQ Sauce Sweet Honey 445 g">
+    <input class="dlv-field" id="np-name" autocomplete="off" onchange="npFind()" placeholder="ex. Kinder's BBQ Sauce Sweet Honey 445 g">
     <div class="np-box">
       <div class="dlv-lbl" style="margin:0 0 4px">🖼 Photo</div>
       <div id="np-thumbs" class="np-thumbs"></div>
       <div style="display:flex;gap:6px;align-items:center">
+        <button type="button" class="btn-sm" onclick="npFind()">🔄 Chercher</button>
         <button type="button" class="btn-sm" onclick="npGoogle()">🔎 Google Images</button>
-        <input class="dlv-field" id="np-link" style="flex:1;margin:0" placeholder="…ou collez le lien de la photo ici" oninput="npLink(this.value)">
+        <input class="dlv-field" id="np-link" style="flex:1;margin:0" placeholder="…puis collez ici l’image ou son lien (⌘V)" oninput="npLink(this.value)" onpaste="npPaste(event)">
       </div>
       <div id="np-photo" class="np-photo"></div>
     </div>
