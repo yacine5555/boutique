@@ -322,6 +322,9 @@ input,select{font-family:inherit}
 .nc-hint{font-size:13px;color:#475569;display:inline-flex;gap:6px;align-items:center}
 .nc-hint button{border:1.5px solid #86efac;background:#f0fdf4;color:#166534;border-radius:8px;padding:5px 9px;font-weight:700;cursor:pointer}
 #np-modal .np-code{font-size:22px;font-weight:800;letter-spacing:.04em;margin:2px 0 6px;font-variant-numeric:tabular-nums}
+.np-box{border:1px solid #e5e7eb;border-radius:10px;padding:8px;margin:8px 0}
+.np-thumbs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}.np-thumbs img{width:64px;height:64px;object-fit:contain;border:2px solid #e5e7eb;border-radius:8px;background:#fff;cursor:pointer}.np-thumbs img.on{border-color:#16a34a;box-shadow:0 0 0 2px #bbf7d0}
+.np-hint{min-height:22px;margin:2px 0 6px;font-size:13px}.np-hint button{background:#eef2ff;border:1px solid #c7d2fe;border-radius:8px;padding:4px 10px;font-weight:700;cursor:pointer}
 .np-photo{display:flex;align-items:center;gap:10px;margin:8px 0}.np-photo img{width:72px;height:72px;object-fit:contain;border:2px solid #16a34a;border-radius:10px;background:#fff}
 #reorg-tile.paused{background:#c2410c;color:#fff;animation:reorgPulse 1.6s infinite}
 @keyframes reorgPulse{50%{box-shadow:0 0 0 6px rgba(194,65,12,.25)}}
@@ -1754,7 +1757,7 @@ input,select{font-family:inherit}
   <div class="pos-topbar">
     <div class="pos-topbar-left">
       <div class="pos-brand-dot">🔒</div>
-      <span class="pos-brand-text">Admin <small style="opacity:.6;font-weight:500;font-size:11px">v29-nov-e</small></span>
+      <span class="pos-brand-text">Admin <small style="opacity:.6;font-weight:500;font-size:11px">v29-nov-f</small></span>
     </div>
     <div class="pos-topbar-right">
       <button class="btn-sm btn-outline" onclick="goBack()">← Back</button>
@@ -15643,24 +15646,41 @@ let _np = { bc: '', photo: '', busy: false };
 function npOpen(code){
   _np = { bc: String(code).trim(), photo: '', busy: false };
   document.getElementById('np-code').textContent = _np.bc;
-  ['np-name', 'np-price'].forEach(id => document.getElementById(id).value = '');
+  ['np-name', 'np-price', 'np-cost', 'np-link'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('np-cur').value = 'USD';
   document.getElementById('np-lbl').value = '1';
-  document.getElementById('np-msg').textContent = '';
-  document.getElementById('np-photo').innerHTML = '';
+  ['np-msg', 'np-hint', 'np-photo', 'np-thumbs'].forEach(id => document.getElementById(id).innerHTML = '');
   document.getElementById('np-ok').disabled = false;
   document.getElementById('np-modal').classList.add('open');
   setTimeout(() => document.getElementById('np-name').focus(), 80);
   try {
-    nameSuggest(_np.bc, 'np-name', 'np-sugg', 'np-price').then(() => {
-      const host = document.getElementById('np-sugg'), d = _nsgCache[_np.bc.replace(/\D/g, '')];
-      if(!host || !d) return;
-      host.querySelectorAll('button[data-i]').forEach(b => b.addEventListener('click', () => {
-        const c = (d.candidates || [])[Number(b.dataset.i)] || {};
-        _np.photo = c.thumb || c.img || '';
-        document.getElementById('np-photo').innerHTML = _np.photo ? '<img src="' + _nsgEsc(_np.photo) + '" alt="" onerror="this.parentNode.innerHTML=\'\';_np.photo=\'\'"><span class="dlv-dim">Photo gardée avec le nom choisi · <a href="#" onclick="_np.photo=\'\';this.parentNode.parentNode.innerHTML=\'\';return false">enlever</a></span>' : '';
-      }));
+    nameSuggest(_np.bc, 'np-name', 'np-sugg', 'np-cost').then(() => {
+      const d = _nsgCache[_np.bc.replace(/\D/g, '')];
+      const th = ((d && d.candidates) || []).map(c => c.thumb || c.img || '').filter((u, i, a) => u && a.indexOf(u) === i);
+      const host = document.getElementById('np-thumbs');
+      host.innerHTML = th.length ? th.map(u => '<img src="' + _nsgEsc(u) + '" alt="" title="Choisir cette photo" onerror="this.remove()">').join('') : '<span class="dlv-dim">Aucune photo trouvée — utilisez Google Images.</span>';
+      host.querySelectorAll('img').forEach(im => im.onclick = () => npSetPhoto(im.getAttribute('src')));
+      if(th.length) npSetPhoto(th[0]);
     }).catch(() => {});
   } catch(e){}
+}
+function npSetPhoto(u){
+  _np.photo = String(u || '').trim();
+  document.querySelectorAll('#np-thumbs img').forEach(im => im.classList.toggle('on', im.getAttribute('src') === _np.photo));
+  document.getElementById('np-photo').innerHTML = _np.photo ? '<img src="' + _nsgEsc(_np.photo) + '" alt="" onerror="this.parentNode.innerHTML=\'<span class=dlv-dim>⚠ Ce lien ne montre pas d’image.</span>\';_np.photo=\'\'"><span class="dlv-dim">Photo choisie · <a href="#" onclick="npSetPhoto(\'\');document.getElementById(\'np-link\').value=\'\';return false">enlever</a></span>' : '';
+}
+function npLink(v){ v = String(v || '').trim(); if(!v){ npSetPhoto(''); return; } if(/^https?:\/\/\S+$/i.test(v)) npSetPhoto(v); }
+function npGoogle(){
+  const n = document.getElementById('np-name').value.trim();
+  window.open('https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(n || _np.bc), '_blank');
+  setTimeout(() => document.getElementById('np-link').focus(), 300);
+}
+function npCostHint(){
+  const c = Number(String(document.getElementById('np-cost').value).replace(',', '.')), cur = document.getElementById('np-cur').value;
+  const h = document.getElementById('np-hint');
+  if(!(c > 0)){ h.innerHTML = ''; return; }
+  const f = cur === 'CFA' ? Math.round(c * 1.0825 * 2 / 500) * 500 : _ncFormula(c);
+  h.innerHTML = 'Prix suggéré : <button type="button" onclick="document.getElementById(\'np-price\').value=' + f + ';document.getElementById(\'np-price\').focus()">' + formatCFA(f) + ' — utiliser</button>';
 }
 function npClose(){ document.getElementById('np-modal').classList.remove('open'); const s = document.getElementById('lbl-search'); if(s) s.focus(); }
 async function npSave(){
@@ -15681,6 +15701,8 @@ async function npSave(){
     if(a.masterResult && a.masterResult.success === false && !a.masterResult.existingBarcode) throw new Error(describePriceSaveError(a.masterResult.error) || 'déjà présent');
     const d = await _postProductSync({ key: writeKey, action: 'updatePrice', barcode: code, newPrice: price, location: storeBranding.name || '', session: currentEmployee || '', app: 'Scanner (Étiquettes → nouveau)' });
     const priceOk = !!(d && d.success);
+    const cost = Number(String(document.getElementById('np-cost').value).replace(',', '.'));
+    if(cost > 0){ try { const r = await _postProductSync({ key: writeKey, action: 'updateCost', barcode: code, cost: cost, currency: document.getElementById('np-cur').value === 'CFA' ? 'CFA' : 'USD', by: currentEmployee || 'Admin' }); if(!r || !r.success) throw new Error((r && (r.error || r.message)) || 'refusé'); } catch(e){ showToast('⚠ Coût non enregistré : ' + (e && e.message || e) + ' — collez « LATEST - Code GS » ?', 7000); } }
     BARCODE_DB[code] = { name: name, category: '', brand: '', unit: '' };
     if(priceOk){ PRODUCT_PRICES[code] = price; try { localStorage.setItem('bc_psync_prices', JSON.stringify(PRODUCT_PRICES)); } catch(e){} }
     (_plAll = _plAll || []).push({ barcode: code, name: name, m: priceOk ? price : null, s1: null, s2: null }); try { _plIndex(); } catch(e){}
@@ -16215,7 +16237,20 @@ closeSale = function(){
     <div id="np-sugg" class="nsg"></div>
     <label class="dlv-lbl" for="np-name">Nom (marque + produit + taille)</label>
     <input class="dlv-field" id="np-name" autocomplete="off" placeholder="ex. Kinder's BBQ Sauce Sweet Honey 445 g">
-    <div id="np-photo" class="np-photo"></div>
+    <div class="np-box">
+      <div class="dlv-lbl" style="margin:0 0 4px">🖼 Photo</div>
+      <div id="np-thumbs" class="np-thumbs"></div>
+      <div style="display:flex;gap:6px;align-items:center">
+        <button type="button" class="btn-sm" onclick="npGoogle()">🔎 Google Images</button>
+        <input class="dlv-field" id="np-link" style="flex:1;margin:0" placeholder="…ou collez le lien de la photo ici" oninput="npLink(this.value)">
+      </div>
+      <div id="np-photo" class="np-photo"></div>
+    </div>
+    <div style="display:flex;gap:10px;align-items:flex-end">
+      <div style="flex:1"><label class="dlv-lbl" for="np-cost">Coût</label><input class="dlv-field" id="np-cost" inputmode="decimal" placeholder="ex. 7.36" oninput="npCostHint()"></div>
+      <div style="width:120px"><label class="dlv-lbl" for="np-cur">Monnaie</label><select class="dlv-field" id="np-cur" onchange="npCostHint()"><option value="USD">$</option><option value="CFA">CFA</option></select></div>
+    </div>
+    <div id="np-hint" class="np-hint"></div>
     <div style="display:flex;gap:10px">
       <div style="flex:1"><label class="dlv-lbl" for="np-price">Prix (F CFA)</label><input class="dlv-field" id="np-price" type="number" min="0" inputmode="numeric" placeholder="ex. 6000" onkeydown="if(event.key==='Enter'){event.preventDefault();npSave()}"></div>
       <div style="width:120px"><label class="dlv-lbl" for="np-lbl">Étiquettes</label><input class="dlv-field" id="np-lbl" type="number" min="0" max="50" value="1"></div>
