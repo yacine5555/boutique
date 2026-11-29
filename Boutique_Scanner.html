@@ -323,9 +323,9 @@ input,select{font-family:inherit}
 .nc-hint button{border:1.5px solid #86efac;background:#f0fdf4;color:#166534;border-radius:8px;padding:5px 9px;font-weight:700;cursor:pointer}
 #np-modal .np-code{font-size:22px;font-weight:800;letter-spacing:.04em;margin:2px 0 6px;font-variant-numeric:tabular-nums}
 .np-box{border:1px solid #e5e7eb;border-radius:10px;padding:8px;margin:8px 0}
-.np-thumbs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}.np-thumbs img{width:64px;height:64px;object-fit:contain;border:2px solid #e5e7eb;border-radius:8px;background:#fff;cursor:pointer}.np-thumbs img.on{border-color:#16a34a;box-shadow:0 0 0 2px #bbf7d0}
+.np-thumbs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}.np-thumbs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.np-thumbs .dlv-dim{grid-column:1/-1}.np-thumbs img{width:100%;height:130px;object-fit:contain;border:2px solid #e5e7eb;border-radius:8px;background:#fff;cursor:pointer}.np-thumbs img.on{border-color:#16a34a;box-shadow:0 0 0 2px #bbf7d0}
 .np-hint{min-height:22px;margin:2px 0 6px;font-size:13px}.np-hint button{background:#eef2ff;border:1px solid #c7d2fe;border-radius:8px;padding:4px 10px;font-weight:700;cursor:pointer}
-.np-photo{display:flex;align-items:center;gap:10px;margin:8px 0}.np-photo img{width:72px;height:72px;object-fit:contain;border:2px solid #16a34a;border-radius:10px;background:#fff}
+.np-photo{display:flex;align-items:center;gap:10px;margin:8px 0}.np-photo img{width:110px;height:110px;object-fit:contain;border:2px solid #16a34a;border-radius:10px;background:#fff}
 #reorg-tile.paused{background:#c2410c;color:#fff;animation:reorgPulse 1.6s infinite}
 @keyframes reorgPulse{50%{box-shadow:0 0 0 6px rgba(194,65,12,.25)}}
 .reorg-ov{display:none;position:fixed;inset:0;z-index:900;background:#fff7ed;flex-direction:column}
@@ -1757,7 +1757,7 @@ input,select{font-family:inherit}
   <div class="pos-topbar">
     <div class="pos-topbar-left">
       <div class="pos-brand-dot">🔒</div>
-      <span class="pos-brand-text">Admin <small style="opacity:.6;font-weight:500;font-size:11px">v29-nov-g</small></span>
+      <span class="pos-brand-text">Admin <small style="opacity:.6;font-weight:500;font-size:11px">v29-nov-h</small></span>
     </div>
     <div class="pos-topbar-right">
       <button class="btn-sm btn-outline" onclick="goBack()">← Back</button>
@@ -16265,7 +16265,7 @@ closeSale = function(){
 
 <!-- ══ NEW PRODUCTS FROM THE FULL-STORE SCAN (admin) ══ -->
 <div class="modal-bg" id="np-modal">
-  <div class="modal" style="width:min(560px,96vw)">
+  <div class="modal" style="width:min(680px,96vw);max-height:94vh;overflow:auto">
     <div class="modal-title">➕ Produit pas encore dans le catalogue</div>
     <div class="np-code" id="np-code"></div>
     <div id="np-sugg" class="nsg"></div>
