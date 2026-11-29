@@ -309,6 +309,15 @@ input,select{font-family:inherit}
 .ncf-help button,.ncf-help a{background:#fff;border:1.5px solid #c4b5fd;color:#4c1d95;border-radius:8px;padding:6px 10px;font-weight:700;font-size:13px;text-decoration:none;cursor:pointer}
 .ph-till{position:fixed;left:14px;bottom:14px;z-index:60;background:#6d28d9;color:#fff;border:0;border-radius:99px;padding:10px 16px;font-weight:800;font-size:14px;box-shadow:0 4px 14px rgba(0,0,0,.2);cursor:pointer;display:none}
 .pos-tile .nc-n{position:absolute;top:6px;right:8px;background:#dc2626;color:#fff;border-radius:99px;font-size:12px;font-weight:800;padding:1px 7px}
+#nc-modal .modal{flex-direction:row!important;gap:14px}
+#nc-left{flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+#nc-lbl{display:none;width:400px;flex:none;border-left:2px solid #e2e8f0;padding-left:12px;overflow-y:auto;max-height:calc(96vh - 30px)}
+#nc-modal .modal.nc-split{width:min(1760px,99vw)!important}
+#nc-modal .modal.nc-split #nc-lbl{display:block}
+#nc-modal .modal.nc-split .ncf{grid-template-columns:minmax(0,1.15fr) minmax(280px,1fr)}
+.nc-lbl-hd{display:flex;align-items:center;gap:8px;position:sticky;top:0;background:#fff;padding:4px 0 8px;z-index:2}
+.nc-lbl-hd b{flex:1;font-size:16px}.nc-lbl-hd button{border:0;background:#f1f5f9;border-radius:8px;padding:6px 10px;cursor:pointer}
+#nc-lbl .lbl-row{flex-wrap:wrap}
 #reorg-tile.paused{background:#c2410c;color:#fff;animation:reorgPulse 1.6s infinite}
 @keyframes reorgPulse{50%{box-shadow:0 0 0 6px rgba(194,65,12,.25)}}
 .reorg-ov{display:none;position:fixed;inset:0;z-index:900;background:#fff7ed;flex-direction:column}
@@ -1740,7 +1749,7 @@ input,select{font-family:inherit}
   <div class="pos-topbar">
     <div class="pos-topbar-left">
       <div class="pos-brand-dot">🔒</div>
-      <span class="pos-brand-text">Admin <small style="opacity:.6;font-weight:500;font-size:11px">v29-nov-a</small></span>
+      <span class="pos-brand-text">Admin <small style="opacity:.6;font-weight:500;font-size:11px">v29-nov-b</small></span>
     </div>
     <div class="pos-topbar-right">
       <button class="btn-sm btn-outline" onclick="goBack()">← Back</button>
@@ -4800,7 +4809,7 @@ function labelQueueAdd(bc, name, price, qty, silent){
   const ex = _lblQ.find(x => _bcKeyClient(x.barcode) === k && k);
   if(ex){ ex.price = price != null ? price : ex.price; ex.name = name || ex.name; }
   else _lblQ.push({ barcode: bc, name: name || bc, price: price, qty: Math.max(1, qty || 1) });
-  _lblSave(); renderLabelCard();
+  _lblSave(); renderLabelCard(); try { _ncLblBtn(); } catch(e){}
   if(!silent) showToast('🏷 Ajouté aux étiquettes à imprimer (' + _lblQ.length + ')', 2500);
 }
 function lblSetQty(i, d){ const it = _lblQ[i]; if(!it) return; it.qty = Math.max(1, Math.min(50, (it.qty || 1) + d)); _lblSave(); renderLabelCard(); }
@@ -5647,7 +5656,7 @@ function openNewCodes(staff){
   _nc.staff = !!staff;
   const m = document.getElementById('nc-modal'); m.classList.toggle('nc-staff', _nc.staff);
   if(_nc.staff && ['price', 'bad', 'skip', 'known'].indexOf(_nc.tab) >= 0) _nc.tab = 'todo';
-  m.classList.add('open'); renderNewCodes(); loadNewCodes(true);
+  m.classList.add('open'); _ncLblSetup(); _ncLblDock(_ncLblOn() && window.innerWidth >= 1000); renderNewCodes(); loadNewCodes(true);
 }
 function ncStaffOpen(){
   if(typeof currentTxn !== 'undefined' && currentTxn && (currentTxn.items || []).length){ showToast('⚠ Terminez d\'abord la vente en cours', 4000); return; }
@@ -5679,7 +5688,47 @@ function _ncTileBadge(){
   const b = document.getElementById('nc-tile-n'); if(!b) return;
   const n = _nc.items.filter(_ncTodo).length; b.textContent = n ? String(n) : ''; b.style.display = n ? '' : 'none';
 }
-function closeNewCodes(){ document.getElementById('nc-modal').classList.remove('open'); }
+function closeNewCodes(){ document.getElementById('nc-modal').classList.remove('open'); _ncLblDock(false); }
+// 29 Nov 2026: « Imprimer des étiquettes » docked beside « Nouveaux produits »,
+// so naming / pricing and printing happen on one screen (no scrolling between
+// the two Admin cards). The real #lbl-body is moved in and back out: same
+// printer, same queue, same buttons.
+function _ncLblOn(){ try { return localStorage.getItem('nc_lbl') !== '0'; } catch(e){ return true; } }
+function _ncLblSetup(){
+  const modal = document.querySelector('#nc-modal .modal'); if(!modal || modal.dataset.split) return;
+  const left = document.createElement('div'); left.id = 'nc-left';
+  while(modal.firstChild) left.appendChild(modal.firstChild);
+  const aside = document.createElement('aside'); aside.id = 'nc-lbl';
+  aside.innerHTML = '<div class="nc-lbl-hd"><b>🏷 Étiquettes à imprimer</b><button type="button" onclick="ncLblToggle()">✕</button></div><div id="nc-lbl-slot"></div>';
+  modal.appendChild(left); modal.appendChild(aside); modal.dataset.split = '1';
+  const hd = left.querySelector('#nc-direct-btn');
+  if(hd){ const b = document.createElement('button'); b.type = 'button'; b.className = 'cat-tab'; b.id = 'nc-lbl-btn'; b.onclick = ncLblToggle; hd.parentNode.insertBefore(b, hd); }
+}
+function _ncLblDock(on){
+  const body = document.getElementById('lbl-body'); if(!body) return;
+  const modal = document.querySelector('#nc-modal .modal');
+  if(on){
+    _ncLblSetup();
+    const slot = document.getElementById('nc-lbl-slot'); if(slot && body.parentNode !== slot) slot.appendChild(body);
+    if(modal) modal.classList.add('nc-split');
+  } else {
+    const card = document.getElementById('lbl-card'); if(card && body.parentNode !== card) card.appendChild(body);
+    if(modal) modal.classList.remove('nc-split');
+  }
+  try { renderLabelCard(); } catch(e){}
+  _ncLblBtn();
+}
+function ncLblToggle(){
+  const on = !document.querySelector('#nc-modal .modal.nc-split');
+  try { localStorage.setItem('nc_lbl', on ? '1' : '0'); } catch(e){}
+  _ncLblDock(on);
+}
+function _ncLblBtn(){
+  const b = document.getElementById('nc-lbl-btn'); if(!b) return;
+  const n = (_lblQ || []).reduce((t, x) => t + (x.qty || 1), 0);
+  const on = !!document.querySelector('#nc-modal .modal.nc-split');
+  b.textContent = '🏷 Étiquettes' + (n ? ' (' + n + ')' : ''); b.classList.toggle('on', on);
+}
 function ncSetTab(t){ _nc.tab = t; _nc.keep = null; renderNewCodes(); }
 function _ncNorm(s){ return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
 function renderNewCodes(){ _keepFocus(_renderNewCodes); }
@@ -5904,6 +5953,7 @@ function _ncRenderFiche(list, grid){
   { const q = encodeURIComponent(String(_ncBaseName(it) || it.barcode).replace(/[\/|:;()\[\]"]+/g, ' ').replace(/\s+/g, ' ').trim());
     R += '<div class="ncf-help"><span>Aucun nom ni photo ne va ?</span><button type="button" onclick="ncCopy(\'' + bc + '\',\'code\')">📋 Copier le code</button>' + (_ncBaseName(it) ? '<button type="button" onclick="ncCopy(\'' + bc + '\',\'name\')">📋 Copier le nom</button>' : '') +
       '<a href="https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(it.barcode) + '" target="_blank" rel="noopener">🔎 Google (code)</a>' + (_ncBaseName(it) ? '<a href="https://www.google.com/search?tbm=isch&q=' + q + '" target="_blank" rel="noopener">🔎 Google (nom)</a>' : '') + '</div>'; }
+  if(it.status === 'Ajouté' && !_nc.staff) R += '<button type="button" class="nc-same" onclick="labelQueueAdd(\'' + bc + '\',' + _ncEsc(JSON.stringify(it.name || '')) + ',' + (Number(it.price) || (PRODUCT_PRICES[it.barcode] || 'null')) + ',1)">🏷 + Étiquette pour ce produit</button>';
   R += '<div class="pim-shop">' + _pimShopLinks({ name: _ncBaseName(it) || it.barcode, barcode: it.barcode }) + '</div>';
   R += '<div class="ncf-nav"><button type="button" ' + (idx > 0 ? 'onclick="ncGo(\'' + _ncEsc(list[idx - 1].barcode) + '\')"' : 'disabled') + '>← Précédent</button><span>' + (idx + 1) + ' / ' + list.length + (function(){ const n = Object.keys(_nc.busy).length, f = Object.keys(_nc.err).length; return (n ? ' · ⏳ ' + n + ' en cours' : '') + (f ? ' · <b style="color:var(--red)">❌ ' + f + ' à refaire</b>' : ''); })() + '</span><button type="button" ' + (idx < list.length - 1 ? 'onclick="ncGo(\'' + _ncEsc(list[idx + 1].barcode) + '\')"' : 'disabled') + '>Suivant →</button></div>';
   grid.innerHTML = '<div class="ncf"><div class="ncf-l">' + L + '</div><div class="ncf-r">' + R + '</div></div>';
