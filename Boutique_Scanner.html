@@ -321,6 +321,8 @@ input,select{font-family:inherit}
 .nc-cost{align-items:center;flex-wrap:wrap}
 .nc-hint{font-size:13px;color:#475569;display:inline-flex;gap:6px;align-items:center}
 .nc-hint button{border:1.5px solid #86efac;background:#f0fdf4;color:#166534;border-radius:8px;padding:5px 9px;font-weight:700;cursor:pointer}
+#np-modal .np-code{font-size:22px;font-weight:800;letter-spacing:.04em;margin:2px 0 6px;font-variant-numeric:tabular-nums}
+.np-photo{display:flex;align-items:center;gap:10px;margin:8px 0}.np-photo img{width:72px;height:72px;object-fit:contain;border:2px solid #16a34a;border-radius:10px;background:#fff}
 #reorg-tile.paused{background:#c2410c;color:#fff;animation:reorgPulse 1.6s infinite}
 @keyframes reorgPulse{50%{box-shadow:0 0 0 6px rgba(194,65,12,.25)}}
 .reorg-ov{display:none;position:fixed;inset:0;z-index:900;background:#fff7ed;flex-direction:column}
@@ -1752,7 +1754,7 @@ input,select{font-family:inherit}
   <div class="pos-topbar">
     <div class="pos-topbar-left">
       <div class="pos-brand-dot">🔒</div>
-      <span class="pos-brand-text">Admin <small style="opacity:.6;font-weight:500;font-size:11px">v29-nov-d</small></span>
+      <span class="pos-brand-text">Admin <small style="opacity:.6;font-weight:500;font-size:11px">v29-nov-e</small></span>
     </div>
     <div class="pos-topbar-right">
       <button class="btn-sm btn-outline" onclick="goBack()">← Back</button>
@@ -4869,7 +4871,7 @@ function lblSearchKey(ev){
   const v = ev.target.value.trim(); if(!v) return;
   const r = _lblFind(v);
   if(r.length === 1 || (/^\d{6,}$/.test(v) && r.length)) lblPick(r[0].barcode);
-  else if(/^\d{6,}$/.test(v)){ ev.target.value = ''; lblSearch(''); ncFromLabel(v); }
+  else if(/^\d{6,}$/.test(v)){ ev.target.value = ''; lblSearch(''); npOpen(v); }
 }
 // 29 Nov 2026: a code scanned in « Étiquettes » that is not in the catalogue
 // opens « Nouveaux produits » on it (name, photo, price → its label is queued
@@ -15631,6 +15633,65 @@ function _phRender(){
 // Admin › Photos re-renders after every save: refresh this screen too.
 (function(){ const orig = renderPhotoReview; renderPhotoReview = function(){ try { orig.apply(this, arguments); } catch(e){} try { _phRender(); } catch(e){} }; })();
 // ══════════════════════════════════════════
+//  ➕ PRODUIT HORS CATALOGUE (29 Nov 2026) — from « Imprimer des étiquettes »:
+//  a scanned code that is not in the catalogue opens this small window:
+//  name (suggestions found online, tap one), price, number of labels →
+//  added to Product Master (no stock), price saved, labels queued.
+//  The photo of the tapped suggestion (if any) is kept as its photo.
+// ══════════════════════════════════════════
+let _np = { bc: '', photo: '', busy: false };
+function npOpen(code){
+  _np = { bc: String(code).trim(), photo: '', busy: false };
+  document.getElementById('np-code').textContent = _np.bc;
+  ['np-name', 'np-price'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('np-lbl').value = '1';
+  document.getElementById('np-msg').textContent = '';
+  document.getElementById('np-photo').innerHTML = '';
+  document.getElementById('np-ok').disabled = false;
+  document.getElementById('np-modal').classList.add('open');
+  setTimeout(() => document.getElementById('np-name').focus(), 80);
+  try {
+    nameSuggest(_np.bc, 'np-name', 'np-sugg', 'np-price').then(() => {
+      const host = document.getElementById('np-sugg'), d = _nsgCache[_np.bc.replace(/\D/g, '')];
+      if(!host || !d) return;
+      host.querySelectorAll('button[data-i]').forEach(b => b.addEventListener('click', () => {
+        const c = (d.candidates || [])[Number(b.dataset.i)] || {};
+        _np.photo = c.thumb || c.img || '';
+        document.getElementById('np-photo').innerHTML = _np.photo ? '<img src="' + _nsgEsc(_np.photo) + '" alt="" onerror="this.parentNode.innerHTML=\'\';_np.photo=\'\'"><span class="dlv-dim">Photo gardée avec le nom choisi · <a href="#" onclick="_np.photo=\'\';this.parentNode.parentNode.innerHTML=\'\';return false">enlever</a></span>' : '';
+      }));
+    }).catch(() => {});
+  } catch(e){}
+}
+function npClose(){ document.getElementById('np-modal').classList.remove('open'); const s = document.getElementById('lbl-search'); if(s) s.focus(); }
+async function npSave(){
+  if(_np.busy) return;
+  const name = document.getElementById('np-name').value.replace(/\s+/g, ' ').trim();
+  const price = Math.round(Number(document.getElementById('np-price').value) || 0);
+  const n = Math.max(0, Math.min(50, Math.round(Number(document.getElementById('np-lbl').value) || 0)));
+  const msg = document.getElementById('np-msg');
+  if(name.length < 3){ msg.textContent = '⚠ Écrivez le nom du produit.'; return; }
+  if(!(price > 0)){ msg.textContent = '⚠ Écrivez le prix.'; return; }
+  if(priceNeedsDigitWarning(price) && !confirm(formatCFA(price) + ' : plus de 6 chiffres. Confirmer ?')) return;
+  if(!productSyncUrl || !writeKey){ msg.textContent = '⚠ Lien Code GS ou clé manquant.'; return; }
+  _np.busy = true; document.getElementById('np-ok').disabled = true; msg.textContent = '⏳ Ajout…';
+  const code = _np.bc, loc = (_lblOpt && ['Store 1', 'Store 2'].indexOf(_lblOpt.store) >= 0) ? _lblOpt.store : _defaultPriceLocation();
+  try {
+    const a = await _postProductSync({ key: writeKey, action: 'addNewProductWithStock', name: name, barcode: code, category: '', location: loc, qty: 0 });
+    if(!a || !a.success) throw new Error((a && a.error) || 'ajout refusé');
+    if(a.masterResult && a.masterResult.success === false && !a.masterResult.existingBarcode) throw new Error(describePriceSaveError(a.masterResult.error) || 'déjà présent');
+    const d = await _postProductSync({ key: writeKey, action: 'updatePrice', barcode: code, newPrice: price, location: storeBranding.name || '', session: currentEmployee || '', app: 'Scanner (Étiquettes → nouveau)' });
+    const priceOk = !!(d && d.success);
+    BARCODE_DB[code] = { name: name, category: '', brand: '', unit: '' };
+    if(priceOk){ PRODUCT_PRICES[code] = price; try { localStorage.setItem('bc_psync_prices', JSON.stringify(PRODUCT_PRICES)); } catch(e){} }
+    (_plAll = _plAll || []).push({ barcode: code, name: name, m: priceOk ? price : null, s1: null, s2: null }); try { _plIndex(); } catch(e){}
+    if(_np.photo){ try { if(!_pimItem(code)) _pim.items.push({ barcode: code, name: name, status: 'À chercher', source: '', url: '', at: '', sugg: [] }); _pimPost(code, { link: _np.photo, name: name }); } catch(e){} }
+    if(n > 0) labelQueueAdd(code, name, priceOk ? price : null, n, true);
+    showToast('✅ ' + name + ' ajouté' + (priceOk ? ' · ' + formatCFA(price) : ' (prix non enregistré)') + (n ? ' · ' + n + ' étiquette(s) dans la liste' : ''), 4000);
+    npClose();
+  } catch(e){ msg.textContent = '❌ ' + (e && e.message || e); document.getElementById('np-ok').disabled = false; }
+  _np.busy = false;
+}
+// ══════════════════════════════════════════
 //  🔄 RÉORGANISATION (31 Oct 2026) — the till scans every item of the zone
 //  being tidied, one by one. Each scan is saved here with its time (the
 //  shelf's first count, matched later with the admin's fingerprints + totals
@@ -16147,6 +16208,22 @@ closeSale = function(){
 </div>
 
 <!-- ══ NEW PRODUCTS FROM THE FULL-STORE SCAN (admin) ══ -->
+<div class="modal-bg" id="np-modal">
+  <div class="modal" style="width:min(560px,96vw)">
+    <div class="modal-title">➕ Produit pas encore dans le catalogue</div>
+    <div class="np-code" id="np-code"></div>
+    <div id="np-sugg" class="nsg"></div>
+    <label class="dlv-lbl" for="np-name">Nom (marque + produit + taille)</label>
+    <input class="dlv-field" id="np-name" autocomplete="off" placeholder="ex. Kinder's BBQ Sauce Sweet Honey 445 g">
+    <div id="np-photo" class="np-photo"></div>
+    <div style="display:flex;gap:10px">
+      <div style="flex:1"><label class="dlv-lbl" for="np-price">Prix (F CFA)</label><input class="dlv-field" id="np-price" type="number" min="0" inputmode="numeric" placeholder="ex. 6000" onkeydown="if(event.key==='Enter'){event.preventDefault();npSave()}"></div>
+      <div style="width:120px"><label class="dlv-lbl" for="np-lbl">Étiquettes</label><input class="dlv-field" id="np-lbl" type="number" min="0" max="50" value="1"></div>
+    </div>
+    <div class="dlv-dim" id="np-msg" style="min-height:18px;margin:4px 0"></div>
+    <div style="display:flex;gap:8px"><button class="btn-cancel" style="flex:1" onclick="npClose()">Annuler</button><button class="btn-sm" id="np-ok" style="flex:2;background:#15803d;color:#fff;border:none;font-size:16px;padding:12px" onclick="npSave()">✓ Ajouter au catalogue</button></div>
+  </div>
+</div>
 <div class="modal-bg" id="nc-modal">
   <div class="modal" style="width:min(1320px,98vw);max-height:96vh;display:flex;flex-direction:column;padding:14px">
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap">
