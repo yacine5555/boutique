@@ -1765,7 +1765,7 @@ input,select{font-family:inherit}
   <div class="pos-topbar">
     <div class="pos-topbar-left">
       <div class="pos-brand-dot">🔒</div>
-      <span class="pos-brand-text">Admin <small style="opacity:.6;font-weight:500;font-size:11px">v29-nov-i</small></span>
+      <span class="pos-brand-text">Admin <small style="opacity:.6;font-weight:500;font-size:11px">v29-nov-j</small></span>
     </div>
     <div class="pos-topbar-right">
       <button class="btn-sm btn-outline" onclick="goBack()">← Back</button>
@@ -2178,6 +2178,15 @@ input,select{font-family:inherit}
         <label style="font-size:12px;font-weight:600">Nom du produit</label>
         <input id="cc-name" type="text" autocomplete="off" placeholder="ex. Miss Mari Savon Curcuma 100 g" oninput="ccCheckName()" style="width:100%;padding:9px;font-size:15px;border:1px solid var(--border2);border-radius:8px;margin:4px 0 2px">
         <div id="cc-similar" style="font-size:12px;margin-bottom:8px"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
+          <div style="flex:2;min-width:140px"><label style="font-size:12px;font-weight:600">Coût (facultatif)</label>
+            <input id="cc-cost" inputmode="decimal" placeholder="ex. 7.36" oninput="ccCostHint()" style="width:100%;padding:9px;font-size:15px;border:1px solid var(--border2);border-radius:8px;margin-top:4px"></div>
+          <div style="flex:1;min-width:90px"><label style="font-size:12px;font-weight:600">Monnaie</label>
+            <select id="cc-cur" onchange="ccCostHint()" style="width:100%;padding:9px;font-size:15px;border:1px solid var(--border2);border-radius:8px;margin-top:4px"><option value="USD">$</option><option value="CFA">CFA</option></select></div>
+        </div>
+        <div id="cc-hint" class="np-hint" style="margin:4px 0 6px"></div>
+        <label style="font-size:12px;font-weight:600">Date de péremption (facultatif)</label>
+        <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><input id="cc-exp" inputmode="numeric" autocomplete="off" placeholder="MM/AAAA ou JJ/MM/AAAA" oninput="ccExpShow()" style="flex:1;padding:9px;font-size:15px;border:1px solid var(--border2);border-radius:8px;margin-top:4px"><span id="cc-exp-ok" style="font-size:13px;min-width:110px"></span></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <div style="flex:1;min-width:120px"><label style="font-size:12px;font-weight:600">Prix (CFA)</label>
             <input id="cc-price" type="number" inputmode="numeric" min="0" placeholder="5000" oninput="_ccAck=false" style="width:100%;padding:9px;font-size:15px;border:1px solid var(--border2);border-radius:8px;margin-top:4px"></div>
@@ -6768,6 +6777,16 @@ function ccUseExisting(code, name){
   labelQueueAdd(code, name, price != null ? price : null, n, true);
   showToast('🏷 ' + n + ' étiquette(s) de « ' + name + ' » ajoutée(s) à « Imprimer des étiquettes ».', 5000);
 }
+function ccExpShow(){
+  const v = document.getElementById('cc-exp').value, o = document.getElementById('cc-exp-ok'), r = _frExpParse(v);
+  o.innerHTML = !v ? '' : r ? '<b style="color:#15803d">✓ ' + r + '</b>' : '<b style="color:#b91c1c">date ?</b>';
+}
+function ccCostHint(){
+  const c = Number(String(document.getElementById('cc-cost').value).replace(',', '.')), cur = document.getElementById('cc-cur').value, h = document.getElementById('cc-hint');
+  if(!(c > 0)){ h.innerHTML = ''; return; }
+  const f = cur === 'CFA' ? Math.round(c * 1.0825 * 2 / 500) * 500 : _ncFormula(c);
+  h.innerHTML = 'Prix suggéré : <button type="button" onclick="document.getElementById(\'cc-price\').value=' + f + ';_ccAck=false">' + formatCFA(f) + ' — utiliser</button>';
+}
 function ccPrefill(name, price){
   try { adminTab('prix'); } catch(e){}
   const n = document.getElementById('cc-name'); if(!n) return;
@@ -6806,6 +6825,8 @@ async function ccCreate(){
   if(!productSyncUrl || !writeKey){ warn.textContent = '❌ La synchro des produits n\'est pas configurée (Réglages → Product Sync).'; return; }
   if(name.length < 3){ warn.textContent = 'Écrivez le nom du produit (au moins 3 lettres).'; return; }
   if(!(price > 0)){ warn.textContent = 'Écrivez le prix de vente en CFA.'; return; }
+  const expRaw = document.getElementById('cc-exp').value.trim(), exp = expRaw ? _frExpParse(expRaw) : '';
+  if(exp === null){ warn.textContent = 'Date de péremption ? Écrivez MM/AAAA (ex. 04/2028) ou JJ/MM/AAAA.'; return; }
   const sim = _ccSimilar(name);
   if(sim.length && sim[0].score >= 2){ warn.textContent = '❌ « ' + sim[0].p.name + ' » existe déjà avec le code ' + sim[0].p.code + ' : utilisez ce code (bouton 🏷 ci-dessus).'; return; }
   if(!_ccAck && (sim.length || priceNeedsDigitWarning(price))){
@@ -6832,6 +6853,11 @@ async function ccCreate(){
     const d = await _postProductSync({ key: writeKey, action: 'updatePrice', barcode: code, newPrice: price,
       location: storeBranding.name || '', session: currentEmployee || '', app: 'Scanner (Créer un code)' });
     const priceOk = !!(d && d.success);
+    const cost = Number(String(document.getElementById('cc-cost').value).replace(',', '.'));
+    let costOk = null;
+    if(cost > 0){ try { const r = await _postProductSync({ key: writeKey, action: 'updateCost', barcode: code, cost: cost, currency: document.getElementById('cc-cur').value === 'CFA' ? 'CFA' : 'USD', by: currentEmployee || 'Admin' }); costOk = !!(r && r.success); } catch(e){ costOk = false; } }
+    let expOk = null;
+    if(exp){ try { const r = await _postProductSync({ key: writeKey, action: 'logExpiryBatch', barcode: code, name: name, qty: qty, location: loc, zone: '', expiryDate: exp, shipment: 'Créer un code ' + new Date().toISOString().slice(0, 10) }); expOk = !!(r && r.success); } catch(e){ expOk = false; } }
     // The Scanner knows the new product at once (till, labels, price list).
     BARCODE_DB[code] = { name: name, category: '', brand: '', unit: '' };
     if(priceOk){ PRODUCT_PRICES[code] = price; try { localStorage.setItem('bc_psync_prices', JSON.stringify(PRODUCT_PRICES)); } catch(e){} }
@@ -6843,11 +6869,15 @@ async function ccCreate(){
       '<div style="font-weight:700;font-size:15px">✅ ' + _ccEsc(name) + '</div>' +
       '<div style="font-family:monospace;font-size:20px;letter-spacing:1px;margin:4px 0">' + code + '</div>' +
       '<div style="font-size:13px;color:var(--ink3)">' + (priceOk ? 'Prix ' + formatCFA(price) : '⚠ Produit créé, mais le prix n\'a pas été enregistré : mettez-le dans « Liste des prix ».') +
+      (costOk === true ? ' · coût enregistré' : costOk === false ? ' · ⚠ coût non enregistré (collez « LATEST - Code GS » ?)' : '') +
+      (expOk === true ? ' · péremption ' + exp : expOk === false ? ' · ⚠ péremption non enregistrée' : '') +
       (qty ? ' · stock de départ ' + qty + ' (' + (loc === 'Store 1' ? 'Balkuy' : loc === 'Store 2' ? 'Ouaga 2000' : 'Entrepôt') + ')' : '') +
       (labels ? ' · ' + labels + ' étiquette(s) dans « Imprimer des étiquettes »' : '') + '</div></div>' + ccRecentHtml();
     showToast('✅ Code ' + code + ' créé pour « ' + name + ' »', 6000);
     document.getElementById('cc-name').value = ''; document.getElementById('cc-price').value = '';
     document.getElementById('cc-qty').value = 0; document.getElementById('cc-labels').value = 1;
+    document.getElementById('cc-cost').value = ''; document.getElementById('cc-hint').innerHTML = '';
+    document.getElementById('cc-exp').value = ''; document.getElementById('cc-exp-ok').innerHTML = '';
     document.getElementById('cc-similar').innerHTML = ''; _ccAck = false;
   } catch(err){
     warn.textContent = '❌ ' + String(err && err.message || err);
