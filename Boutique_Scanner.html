@@ -1765,7 +1765,7 @@ input,select{font-family:inherit}
   <div class="pos-topbar">
     <div class="pos-topbar-left">
       <div class="pos-brand-dot">🔒</div>
-      <span class="pos-brand-text">Admin <small style="opacity:.6;font-weight:500;font-size:11px">v29-nov-j</small></span>
+      <span class="pos-brand-text">Admin <small style="opacity:.6;font-weight:500;font-size:11px">v30-nov-a</small></span>
     </div>
     <div class="pos-topbar-right">
       <button class="btn-sm btn-outline" onclick="goBack()">← Back</button>
@@ -2584,6 +2584,13 @@ input,select{font-family:inherit}
 
 <!-- Shift Start Balances Modal — mandatory, right after login, before the
      POS becomes usable. No cancel button by design. -->
+<div class="modal-bg" id="sp-modal">
+  <div class="modal" style="width:min(520px,94vw);text-align:center">
+    <div class="modal-title" style="font-size:22px">📍 Vous êtes où aujourd’hui ?</div>
+    <div class="dlv-dim" id="sp-sub" style="margin-bottom:14px">Toutes vos ventes iront dans ce magasin jusqu’à la déconnexion.</div>
+    <div id="sp-list" style="display:flex;flex-direction:column;gap:12px"></div>
+  </div>
+</div>
 <div class="modal-bg" id="shift-start-modal">
   <div class="modal">
     <div class="modal-title">🔑 Début de service</div>
@@ -2889,6 +2896,10 @@ function doLogin() {
   document.getElementById("login-pin").value = "";
   document.getElementById("topbar-emp").textContent = sel;
   sessionScans = []; sessionCount = 0;
+  // 30 Nov 2026: 1981's own account moves between stores, and a device with
+  // no store name sends sales with a blank store (no stock taken off) →
+  // ask « Vous êtes où ? » first, then continue as before.
+  if(_spNeedsAsk(sel)){ spOpen(sel); return; }
   // Before clocking in / entering the POS: mandatory starting Cash +
   // Orange Money balance entry (see confirmShiftStartBalances below, which
   // finishes the rest of what used to happen right here).
@@ -7112,6 +7123,7 @@ async function syncSettingsFromSheet(){
     // Only apply the row matching THIS device's own store name (set once
     // locally in Admin > Branding) — a brand-new device still needs that
     // name typed in first so it knows which row is "its" store.
+    if(Array.isArray(storeData.stores)){ try { localStorage.setItem('bc_store_list', JSON.stringify(storeData.stores)); } catch(e){} }
     if(Array.isArray(storeData.stores) && storeBranding.name){
       const mine = storeData.stores.find(s => s.store === storeBranding.name);
       if(mine){
@@ -15673,6 +15685,48 @@ function _phRender(){
 }
 // Admin › Photos re-renders after every save: refresh this screen too.
 (function(){ const orig = renderPhotoReview; renderPhotoReview = function(){ try { orig.apply(this, arguments); } catch(e){} try { _phRender(); } catch(e){} }; })();
+// ══════════════════════════════════════════
+//  📍 CHOIX DU MAGASIN À LA CONNEXION (30 Nov 2026)
+//  Accounts that move between stores (1981's own « yacine » account) — and
+//  any account on a device with no store set — pick the store after the PIN.
+//  Store names come from the StoreSettings tab (cached at each settings sync).
+// ══════════════════════════════════════════
+const SP_ASK_ACCOUNTS = /yacine/i;
+let _spEmp = null;
+function _spNeedsAsk(emp){ return SP_ASK_ACCOUNTS.test(String(emp || '')) || !String(storeBranding.name || '').trim(); }
+function _spLabel(name){ return /ouaga|2/i.test(name) ? 'Ouaga 2000' : (/entrep|ware/i.test(name) ? 'Entrepôt' : 'Balkuy'); }
+async function _spStores(){
+  let list = []; try { list = JSON.parse(localStorage.getItem('bc_store_list') || '[]'); } catch(e){}
+  if(!list.length && syncUrl && writeKey){
+    try { const d = await (await fetch(syncUrl + '?action=getStoreSettings&key=' + encodeURIComponent(writeKey), { cache: 'no-store' })).json();
+      if(Array.isArray(d.stores)){ list = d.stores; localStorage.setItem('bc_store_list', JSON.stringify(list)); } } catch(e){}
+  }
+  return list.filter(x => x && x.store);
+}
+async function spOpen(emp){
+  _spEmp = emp;
+  const host = document.getElementById('sp-list');
+  host.innerHTML = '<div class="dlv-dim">⏳ …</div>';
+  document.getElementById('sp-modal').classList.add('open');
+  const list = await _spStores();
+  if(!list.length){
+    host.innerHTML = '<div class="dlv-dim">Liste des magasins introuvable (pas de connexion ?).</div>' + (storeBranding.name ? '<button class="btn-sm" style="padding:14px;font-size:16px" onclick="spPick(null)">Continuer avec « ' + _nsgEsc(storeBranding.name) + ' »</button>' : '');
+    return;
+  }
+  host.innerHTML = list.map((x, i) => '<button type="button" data-i="' + i + '" style="padding:18px;font-size:20px;font-weight:800;border-radius:14px;border:3px solid ' + (x.store === storeBranding.name ? '#16a34a' : '#e5e7eb') + ';background:#fff;cursor:pointer">' + _spLabel(x.store) + '<div style="font-size:13px;font-weight:500;color:#6b7280">' + _nsgEsc(x.store) + '</div></button>').join('');
+  host.querySelectorAll('button[data-i]').forEach(b => b.onclick = () => spPick(list[Number(b.dataset.i)]));
+}
+function spPick(x){
+  if(x){
+    storeBranding = { icon: x.icon || '', name: x.store, tagline: x.tagline || '', phone: x.phone || '', address: x.address || '', closingMsg: x.closingMsg || 'Revenez bientôt !' };
+    try { localStorage.setItem('boutique_branding', JSON.stringify(storeBranding)); } catch(e){}
+    try { loadStoreBranding(); } catch(e){}
+    showToast('📍 ' + _spLabel(x.store) + ' — ' + x.store, 3000);
+  }
+  document.getElementById('sp-modal').classList.remove('open');
+  const emp = _spEmp; _spEmp = null;
+  if(emp) openShiftStartModal(emp);
+}
 // ══════════════════════════════════════════
 //  ➕ PRODUIT HORS CATALOGUE (29 Nov 2026) — from « Imprimer des étiquettes »:
 //  a scanned code that is not in the catalogue opens this small window:
