@@ -2460,6 +2460,8 @@ input,select{font-family:inherit}
           <button class="btn-sm btn-green" onclick="addEmployee()" style="align-self:flex-end">+ Add</button>
         </div>
         <div class="login-err" id="emp-err" style="margin-top:6px;font-size:12px"></div>
+        <button class="btn-sm" onclick="empShareNow()" style="margin-top:8px">📤 Envoyer les employés au Sheet</button>
+        <div id="emp-share" style="margin-top:6px;font-size:12px;color:var(--ink3)"></div>
       </div>
     </div>
 
@@ -7162,6 +7164,7 @@ function startSettingsSyncTimer(){
 // ══════════════════════════════════════════
 function renderEmpList(){
   const container=document.getElementById("emp-list");
+  { const m = document.getElementById('emp-share'); if(m && !m.textContent) m.textContent = localStorage.getItem('bc_emps_share_msg') || ''; }
   populateLoginSelect();
   if(!employees.length){
     container.innerHTML='<div style="font-size:13px;color:var(--ink4);padding:8px 0">No employees added yet.</div>';return;
@@ -7220,7 +7223,8 @@ async function empSheetFlush(){
     if(first) body.merge = employees.map(e => ({ name: e.name, pin: String(e.pin) }));
     const res = await fetch(syncUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) });
     const d = await res.json();
-    if(!d || !d.ok || !Array.isArray(d.employees)) return null;   // script not updated yet: try again later
+    if(!d || !d.ok || !Array.isArray(d.employees)){ empShareMsg('❌ Le Sheet a répondu : ' + ((d && d.error) || 'réponse inattendue') + ' — collez « LATEST - POS RECEIVER » et faites Nouvelle version.'); return null; }
+    empShareMsg('✅ Partagé avec le Sheet : ' + d.employees.length + ' employé(s) — ' + new Date().toLocaleTimeString('fr-FR', { hour:'2-digit', minute:'2-digit' }));
     localStorage.setItem('bc_emps_shared', '1');
     // drop only what was just sent (a change made meanwhile stays pending)
     let q; try { q = JSON.parse(localStorage.getItem('bc_emps_pending') || '{}'); } catch(e2){ q = {}; }
@@ -7228,7 +7232,16 @@ async function empSheetFlush(){
     q.add = (q.add || []).filter(e => !sentA.has(JSON.stringify(e))); q.remove = (q.remove || []).filter(n => !sentR.has(n));
     if(q.add.length || q.remove.length) localStorage.setItem('bc_emps_pending', JSON.stringify(q)); else localStorage.removeItem('bc_emps_pending');
     return d.employees.map(e => ({ name: String(e.name), pin: String(e.pin) }));
-  } catch(e){ return null; }
+  } catch(e){ empShareMsg('❌ Pas de réponse du Sheet (réseau ?) : ' + e.message); return null; }
+}
+function empShareMsg(t){ try { localStorage.setItem('bc_emps_share_msg', t); } catch(e){} const el = document.getElementById('emp-share'); if(el) el.textContent = t; }
+// 📤 bouton dans Admin → Employees : renvoie toute la liste de cette caisse et montre la réponse.
+async function empShareNow(){
+  if(!syncUrl || !writeKey){ empShareMsg('❌ Cette caisse n’a pas le lien du Sheet.'); return; }
+  empShareMsg('⏳ Envoi…');
+  localStorage.removeItem('bc_emps_shared');   // renvoie toute la liste (les noms déjà dans le Sheet gardent leur PIN)
+  const list = await empSheetFlush();
+  if(list && list.length){ employees = list; saveState(); renderEmpList(); }
 }
 function populateLoginSelect(){
   const sel=document.getElementById("login-select");
