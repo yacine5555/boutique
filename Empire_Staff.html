@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#2a1022">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Empire Staff">
+<meta http-equiv="Cache-Control" content="no-cache">
+<title>Empire Staff</title>
+<link rel="manifest" href="empire-staff.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+/* Empire Staff — l'app du personnel (2 déc. 2026). Écran « Compter » :
+   comptage d'étagère à l'aveugle, gardé sur le téléphone, validé par un Admin. */
+:root{
+  --bg:#faf6f8; --surface:#fff; --sunk:#f2eaef; --ink:#2a1022; --muted:#7c6573; --line:#eadde5;
+  --brand:#c2186b; --brand-soft:#fbe1ee; --plum:#2a1022;
+  --ok:#17784a; --ok-soft:#dcf2e6; --warn:#b25a07; --warn-soft:#fdebd6; --bad:#c3262f; --bad-soft:#fbdfe0;
+  --r:18px; --font:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.35 var(--font)}
+button{font:inherit;color:inherit;cursor:pointer}
+input{font:inherit}
+.bar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;background:var(--plum);color:#fff}
+.bar h1{flex:1;margin:0;font-size:19px;font-weight:800;line-height:1.15}
+.bar h1 small{display:block;font-size:13px;font-weight:500;opacity:.8}
+.bar button{background:rgba(255,255,255,.14);border:0;border-radius:12px;padding:9px 12px;color:#fff;font-weight:700}
+.net{font-size:12px;padding:4px 8px;border-radius:99px;background:rgba(255,255,255,.14);white-space:nowrap}
+.net.off{background:#c3262f}
+main{padding:14px 14px calc(110px + env(safe-area-inset-bottom));max-width:640px;margin:0 auto}
+.big{display:flex;align-items:center;gap:16px;width:100%;margin:0 0 12px;padding:22px 18px;border:0;border-radius:var(--r);background:var(--brand);color:#fff;font-size:24px;font-weight:800;text-align:left}
+.big span{font-size:42px;line-height:1}
+.big small{display:block;font-size:15px;font-weight:500;opacity:.9}
+.big.alt{background:var(--surface);color:var(--ink);border:2px solid var(--line)}
+.big.okc{background:var(--ok)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin:0 0 12px}
+.sect{margin:18px 0 8px;font-size:14px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.sub{color:var(--muted);font-size:15px}
+.notice{padding:12px 14px;border-radius:14px;margin:0 0 12px;font-weight:600}
+.notice.warn{background:var(--warn-soft);color:var(--warn)}
+.notice.ok{background:var(--ok-soft);color:var(--ok)}
+.notice.bad{background:var(--bad-soft);color:var(--bad)}
+.go,.ghost{display:block;width:100%;margin:8px 0 0;padding:17px;border-radius:16px;font-size:19px;font-weight:800;border:0}
+.go{background:var(--brand);color:#fff}
+.go.ok{background:var(--ok)}
+.go.bad{background:var(--bad)}
+.ghost{background:var(--sunk);color:var(--ink)}
+.scanin{display:flex;gap:8px}
+.scanin input{flex:1;min-width:0;padding:15px;border:2px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);font-size:18px}
+.scanin button{border:0;border-radius:14px;padding:0 16px;font-size:18px;font-weight:800;background:var(--sunk)}
+.scanin .cam{background:var(--brand);color:#fff;font-size:26px;padding:0 18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px}
+.grid button{padding:16px 6px;border:2px solid var(--line);border-radius:14px;background:var(--surface);font-size:20px;font-weight:800;line-height:1.1}
+.grid button small{display:block;font-size:12px;font-weight:500;color:var(--muted);margin-top:4px}
+.grid button.todo{border-color:var(--warn);background:var(--warn-soft)}
+.tabs{display:flex;gap:8px;margin:0 0 12px}
+.tabs button{flex:1;padding:12px;border-radius:12px;border:2px solid var(--line);background:var(--surface);font-weight:800}
+.tabs button.on{background:var(--plum);color:#fff;border-color:var(--plum)}
+.shelfhead{display:flex;gap:12px;align-items:center}
+.shelfhead img{width:84px;height:84px;object-fit:cover;border-radius:12px;background:var(--sunk);flex:none}
+.shelfhead b{font-size:26px;display:block;line-height:1.1}
+.last{display:flex;gap:14px;align-items:center;padding:12px;border-radius:var(--r);background:var(--surface);border:3px solid var(--ok);margin:12px 0}
+.last.flash{animation:fl .5s}
+@keyframes fl{from{background:var(--ok-soft)}to{background:var(--surface)}}
+.pic{width:110px;height:110px;flex:none;border-radius:14px;background:var(--sunk);display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:30px;font-weight:800;color:var(--muted)}
+.pic img{width:100%;height:100%;object-fit:contain;background:#fff}
+.last .nm{flex:1;min-width:0;font-weight:800;font-size:18px}
+.last .n{font-size:44px;font-weight:900;color:var(--ok)}
+.row{display:flex;align-items:center;gap:10px;padding:8px;border-bottom:1px solid var(--line)}
+.row .th{width:56px;height:56px;flex:none;border-radius:10px;background:var(--sunk);overflow:hidden;display:flex;align-items:center;justify-content:center;font-weight:800;color:var(--muted)}
+.row .th img{width:100%;height:100%;object-fit:contain;background:#fff}
+.row .nm{flex:1;min-width:0;font-weight:700;font-size:16px}
+.row .nm small{display:block;font-weight:500;color:var(--muted);font-size:12px}
+.qty{display:flex;align-items:center;gap:4px}
+.qty button{width:46px;height:46px;border-radius:12px;border:0;background:var(--sunk);font-size:26px;font-weight:800}
+.qty b{min-width:42px;text-align:center;font-size:24px}
+.photo-btn{margin-top:6px;padding:8px 10px;border:0;border-radius:10px;background:var(--warn-soft);color:var(--warn);font-weight:800;font-size:14px}
+.foot{position:fixed;left:0;right:0;bottom:0;z-index:5;display:flex;gap:8px;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:var(--surface);border-top:1px solid var(--line)}
+.foot button{flex:1;margin:0}
+.foot .ghost{flex:0 0 34%}
+.sheetbg{position:fixed;inset:0;z-index:20;background:rgba(20,6,14,.55);display:flex;align-items:flex-end;justify-content:center}
+.sheet{width:100%;max-width:640px;max-height:92vh;overflow:auto;background:var(--surface);border-radius:22px 22px 0 0;padding:20px 16px calc(16px + env(safe-area-inset-bottom))}
+.sheet h3{margin:0 0 6px;font-size:22px}
+.lock{position:fixed;inset:0;z-index:30;background:var(--plum);color:#fff;overflow:auto;padding:calc(24px + env(safe-area-inset-top)) 18px 24px;text-align:center}
+.lock .logo{font-size:30px;font-weight:900;margin:8px 0 4px}
+.lock .logo b{color:#f0559c}
+.lock input{display:block;width:100%;max-width:420px;margin:8px auto;padding:14px;border-radius:12px;border:0;font-size:16px}
+.users{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;max-width:520px;margin:16px auto}
+.users button{padding:18px 8px;border-radius:16px;border:3px solid transparent;background:rgba(255,255,255,.12);color:#fff;font-size:20px;font-weight:800}
+.users button[aria-pressed="true"]{border-color:#f0559c;background:rgba(240,85,156,.25)}
+.dots{display:flex;gap:14px;justify-content:center;margin:16px 0}
+.dots i{width:18px;height:18px;border-radius:50%;border:2px solid #fff}
+.dots i.f{background:#fff}
+.pad{display:grid;grid-template-columns:repeat(3,84px);gap:12px;justify-content:center}
+.pad button{height:72px;border-radius:50%;border:0;background:rgba(255,255,255,.14);color:#fff;font-size:28px;font-weight:800}
+.lockerr{min-height:24px;color:#ffb3c0;font-weight:700;margin-top:8px}
+.camwrap{position:fixed;inset:0;z-index:40;background:#000}
+.camwrap video{width:100%;height:100%;object-fit:cover}
+.camwrap .frame{position:absolute;left:10%;right:10%;top:35%;height:22%;border:4px solid #f0559c;border-radius:16px}
+.camwrap .ui{position:absolute;left:0;right:0;bottom:0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));display:flex;gap:10px;align-items:center;background:rgba(0,0,0,.6);color:#fff;font-weight:700}
+.camwrap .ui span{flex:1}
+.camwrap .ui button{padding:14px 18px;border:0;border-radius:14px;background:#fff;color:#000;font-weight:800;font-size:17px}
+.toast{position:fixed;left:50%;bottom:calc(100px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:50;max-width:92vw;padding:14px 18px;border-radius:14px;background:var(--plum);color:#fff;font-weight:700;box-shadow:0 8px 24px rgba(0,0,0,.3)}
+.vtab{width:100%;border-collapse:collapse;font-size:15px;margin:8px 0}
+.vtab th,.vtab td{padding:7px 4px;border-bottom:1px solid var(--line);text-align:center}
+.vtab th:first-child,.vtab td:first-child{text-align:left}
+.vtab td.diff{background:var(--warn-soft);font-weight:800;color:var(--warn)}
+.badge{display:inline-block;padding:3px 9px;border-radius:99px;font-size:13px;font-weight:800}
+.badge.ok{background:var(--ok-soft);color:var(--ok)}
+.badge.warn{background:var(--warn-soft);color:var(--warn)}
+.badge.wait{background:var(--sunk);color:var(--muted)}
+.vbtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.vbtns button{flex:1 1 40%;margin:0;padding:13px;font-size:16px}
+.mini{width:34px;height:34px;object-fit:contain;border-radius:6px;vertical-align:middle;background:#fff;margin-right:6px}
+@media (prefers-color-scheme:dark){:root{--bg:#150b11;--surface:#21131b;--sunk:#1a0f16;--ink:#f7ecf2;--muted:#b39aa8;--line:#3a2530;--brand:#e0428a;--brand-soft:#4a1a32;--ok-soft:#173a29;--warn-soft:#432a10;--bad-soft:#45191c;--ok:#5fd39a;--warn:#f3a65a;--bad:#ff7d84}}
+</style>
+</head>
+<body>
+<header class="bar"><button id="back" hidden aria-label="Retour">‹</button><h1 id="title">Empire Staff</h1><span class="net" id="net"></span><button id="who" hidden></button></header>
+<main id="main"></main>
+<div id="foot"></div>
+<div class="lock" id="lock" hidden><div id="lockbox"></div></div>
+<div class="toast" id="toast" hidden></div>
+<input type="file" id="photoin" accept="image/*" capture="environment" hidden>
+<script>
+'use strict';
+// ══════════════════════════════════════════════════════════════════
+//  EMPIRE STAFF (2 déc. 2026) — l'app du personnel. Premier écran : Compter.
+//  • Même site que Stock1981 : mêmes lien, clé et codes (localStorage inv_count_*).
+//  • Le personnel ne voit jamais de prix, de stock, ni de réglages.
+//  • Comptage à l'aveugle d'une étagère : rien de ce qui est attendu n'est montré.
+//  • Le comptage est gardé sur le téléphone (coupure de courant / pas de réseau)
+//    puis envoyé à « Comptages à valider » (Code GS : staffCount). Il ne change
+//    PAS le stock : un Admin le garde (→ stock de l'étagère) ou demande un recomptage.
+//  • Même étagère comptée par 2 personnes → les deux sont comparés pour l'Admin.
+//  • Produit sans photo → « 📷 Prendre la photo » ; elle devient la photo du produit
+//    quand l'Admin garde le comptage.
+//  • Les codes Admin voient en plus « ✅ À valider ».
+// ══════════════════════════════════════════════════════════════════
+const ZONES = {"Store 1":[{"c":"1A","g":"Étagère 1 (mur, entrée → table de solde)","k":"tour à arche","s":"1,1,1,1"},{"c":"1B","g":"Étagère 1 (mur, entrée → table de solde)","k":"","s":"4,4,4,4,4 T4"},{"c":"1C","g":"Étagère 1 (mur, entrée → table de solde)","k":"tour à arche","s":"1,1,1,1"},{"c":"1D","g":"Étagère 1 (mur, entrée → table de solde)","k":"","s":"3,3,3,3 T3"},{"c":"1E","g":"Étagère 1 (mur, entrée → table de solde)","k":"tour à arche","s":"1,1,1,1"},{"c":"1F","g":"Étagère 1 (mur, entrée → table de solde)","k":"","s":"3,5,5,3 T3"},{"c":"1G","g":"Étagère 1 (mur, entrée → table de solde)","k":"tour à arche","s":"1,1,1,1"},{"c":"1H","g":"Étagère 1 (mur, entrée → table de solde)","k":"nouveau meuble 1H (bout de l’étagère 1)","s":"3,3,3,2 T2"},{"c":"2A","g":"Ligne 2 (face à l’étagère 1)","k":"5 étagères + colonne de côté (6) + 1 tiroir","s":"1,1,1,1,1 C6 T1"},{"c":"2B","g":"Ligne 2 (face à l’étagère 1)","k":"5 étagères + colonne de côté (6) + 1 tiroir","s":"1,1,1,1,1 C6 T1"},{"c":"2C","g":"Ligne 2 (face à l’étagère 1)","k":"petit meuble (ancienne table de solde) — côté gauche G, côté droit D","s":"1,1,1 G5 D5"},{"c":"2D","g":"Ligne 2 (face à l’étagère 1)","k":"table de solde (ancien meuble 1H)","s":"1,1,1,1 T2","x":1},{"c":"3A","g":"Côté A","k":"","s":"3,3,3,3,3 T3"},{"c":"M1","g":"Côté A","k":"vitrine fermée","s":"1,1,1,1,1,1,1"},{"c":"M2","g":"Côté A","k":"vitrine fermée","s":"1,1,1,1,1,1"},{"c":"V1","g":"Côté A","k":"penderie — meilleures ventes","s":"1,1,1 T3"},{"c":"V2","g":"Côté A","k":"penderie — meilleures ventes","s":"1,1,1 T3"},{"c":"F1","g":"Côté B — gondoles","k":"Face avant (côté porte)","s":"1,1,1,1,1"},{"c":"F2","g":"Côté B — gondoles","k":"Face arrière","s":"1,1,1,1,1"},{"c":"F3a","g":"Côté B — gondoles","k":"Face avant (côté porte) — petite partie (pilier)","s":"1,1,1,1,1"},{"c":"F3b","g":"Côté B — gondoles","k":"Face avant (côté porte) — grande partie (pilier)","s":"1,1,1,1,1"},{"c":"F4a","g":"Côté B — gondoles","k":"Face arrière — petite partie (pilier)","s":"1,1,1,1,1"},{"c":"F4b","g":"Côté B — gondoles","k":"Face arrière — grande partie (pilier)","s":"1,1,1,1,1"},{"c":"F5","g":"Côté B — gondoles","k":"Face avant (côté porte)","s":"1,1,1,1,1"},{"c":"F6","g":"Côté B — gondoles","k":"Face arrière","s":"1,1,1,1,1"},{"c":"F7a","g":"Côté B — gondoles","k":"Face avant (côté porte) — petite partie (pilier)","s":"1,1,1,1,1"},{"c":"F7b","g":"Côté B — gondoles","k":"Face avant (côté porte) — grande partie (pilier)","s":"1,1,1,1,1"},{"c":"F8a","g":"Côté B — gondoles","k":"Face arrière — petite partie (pilier)","s":"1,1,1,1,1"},{"c":"F8b","g":"Côté B — gondoles","k":"Face arrière — grande partie (pilier)","s":"1,1,1,1,1"},{"c":"F9","g":"Côté B — gondoles","k":"Face avant (côté porte)","s":"1,1,1,1,1"},{"c":"F10","g":"Côté B — gondoles","k":"Face arrière","s":"1,1,1,1,1"},{"c":"F11a","g":"Côté B — gondoles","k":"Face avant (côté porte) — petite partie (pilier)","s":"1,1,1,1,1"},{"c":"F11b","g":"Côté B — gondoles","k":"Face avant (côté porte) — grande partie (pilier)","s":"1,1,1,1,1"},{"c":"F12a","g":"Côté B — gondoles","k":"Face arrière — petite partie (pilier)","s":"1,1,1,1,1"},{"c":"F12b","g":"Côté B — gondoles","k":"Face arrière — grande partie (pilier)","s":"1,1,1,1,1"},{"c":"F13","g":"Côté B — gondoles","k":"Face avant (côté porte)","s":"1,1,1,1,1"},{"c":"F14","g":"Côté B — gondoles","k":"Face arrière","s":"1,1,1,1,1"},{"c":"1O","g":"Côté B — bouts de gondole (face aux S)","k":"","s":"1,1,1,1,1,1,1"},{"c":"2O","g":"Côté B — bouts de gondole (face aux S)","k":"","s":"1,1,1,1,1,1,1"},{"c":"3O","g":"Côté B — bouts de gondole (face aux S)","k":"","s":"1,1,1,1,1,1,1"},{"c":"4O","g":"Côté B — bouts de gondole (face aux S)","k":"","s":"1,1,1,1,1,1,1"},{"c":"5O","g":"Côté B — bouts de gondole (face aux S)","k":"","s":"1,1,1,1,1,1,1"},{"c":"6O","g":"Côté B — bouts de gondole (face aux S)","k":"","s":"1,1,1,1,1,1,1"},{"c":"7O","g":"Côté B — bouts de gondole (face aux S)","k":"","s":"1,1,1,1,1,1,1"},{"c":"1S","g":"Mur du fond","k":"","s":"1,1,1,1,1"},{"c":"2S","g":"Mur du fond","k":"","s":"1,1,1,1,1"},{"c":"3S","g":"Mur du fond","k":"","s":"1,1,1,1,1"},{"c":"Rice","g":"Fenêtre / sol","k":"sacs de riz","s":""},{"c":"PT","g":"Fenêtre / sol","k":"table de présentation","s":""},{"c":"GLV","g":"Fenêtre / sol","k":"glacières et ventilateurs","s":""}],"Store 2":[{"c":"A1","g":"Cosmétiques — niches roses (A1–A4)","k":"niche rose — compléments alimentaires, Vital Proteins (dessus)","s":"1,1,1,1,1 T1"},{"c":"A2","g":"Cosmétiques — niches roses (A1–A4)","k":"niche rose — lotions, CeraVe, savons Dove","s":"1,1,1,1,1 T1"},{"c":"A3","g":"Cosmétiques — niches roses (A1–A4)","k":"niche rose — huiles, lotions, soins visage","s":"1,1,1,1,1 T1"},{"c":"A4","g":"Cosmétiques — niches roses (A1–A4)","k":"niche rose — huiles et soins cheveux, colorations, brosses à dents","s":"1,1,1,1 T1"},{"c":"A5","g":"Cosmétiques — niches blanches (A5–A8)","k":"niche blanche — déodorants, Jergens, Cetaphil","s":"1,1,1,1,1 T1"},{"c":"A6","g":"Cosmétiques — niches blanches (A5–A8)","k":"niche blanche — lotions Kirkland, Olay, Jergens, déodorants","s":"1,1,1,1,1 T1"},{"c":"A7","g":"Cosmétiques — niches blanches (A5–A8)","k":"niche blanche — Olay, Dove, Dr Teal's, Vaseline","s":"1,1,1,1,1 T1"},{"c":"A8","g":"Cosmétiques — niches blanches (A5–A8)","k":"niche blanche — gels douche Dove, savons liquides ; sèche-cheveux en haut","s":"1,1,1,1,1 T1"},{"c":"C1","g":"Cosmétiques — meubles roses","k":"meuble rose — Olay, SVR, sérums, rétinol, masques visage","s":"1,1,1,1"},{"c":"C1-2","g":"Cosmétiques — meubles roses","k":"meuble rose — Bath & Body Works, Mixa, beurres corporels","s":"1,1,1,1"},{"c":"D1","g":"Cosmétiques — vitrines","k":"vitrine étroite — parfums","s":"1,1,1,1,1,1,1"},{"c":"D2","g":"Cosmétiques — vitrines","k":"vitrine double — sacs à main (sépare les 2 côtés) — case 1 = porte gauche, 2 = porte droite","s":"2,2,2,2,2,2"},{"c":"P1","g":"Cosmétiques — vitrines","k":"petite vitrine 1 porte — parfums, coffrets","s":"1,1,1,1,1,1"},{"c":"B1","g":"Alimentation — gondoles métal","k":"gondole métal — snacks, riz ; friteuses dessus","s":"1,1,1,1,1,1,1"},{"c":"B2","g":"Alimentation — gondoles métal","k":"gondole métal — snacks (presque vide)","s":"1,1,1,1,1,1,1"},{"c":"B3","g":"Alimentation — gondoles métal","k":"gondole métal — vide pour l'instant","s":"1,1,1,1,1,1,1"},{"c":"B4","g":"Alimentation — gondoles métal","k":"gondole bout — vide pour l'instant","s":"1,1,1,1,1,1,1"},{"c":"B5","g":"Alimentation — gondoles métal","k":"gondole métal bout — épices, bouillons, huiles","s":"1,1,1,1,1,1,1"},{"c":"B6","g":"Alimentation — gondoles métal","k":"gondole métal — épices, Nescafé, sauces, Mazola","s":"1,1,1,1,1,1,1"},{"c":"B7","g":"Alimentation — gondoles métal","k":"gondole métal — Swiss Miss, Nescafé, Folgers, ginger","s":"1,1,1,1,1,1,1"},{"c":"B8","g":"Alimentation — gondoles métal","k":"gondole métal — Swiss Miss, Splenda, Welch's","s":"1,1,1,1,1,1,1"},{"c":"B9","g":"Alimentation — gondoles métal","k":"gondole métal bout — Ziploc, Jif, Tang, Capri-Sun","s":"1,1,1,1,1,1,1"},{"c":"B10","g":"Alimentation — gondoles métal","k":"gondole métal — ménage : Clorox, Pine-Sol, Fabuloso, Tide","s":"1,1,1,1,1,1"},{"c":"B11","g":"Alimentation — gondoles métal","k":"gondole métal — vide ; papier toilette Charmin dessus","s":"1,1,1,1,1,1,1"},{"c":"H1","g":"Alimentation — niches hautes","k":"niche haute — friteuses (cartons)","s":""},{"c":"H2","g":"Alimentation — niches hautes","k":"niche haute — sacs à dos","s":""},{"c":"H3","g":"Alimentation — niches hautes","k":"niche haute — sacs à dos, plateaux alu","s":""},{"c":"m1","g":"Points fixes","k":"lingerie sur cintres","s":""},{"c":"Fridge","g":"Points fixes","k":"frigo à boissons","s":""},{"c":"Cashier","g":"Points fixes","k":"caisse — articles devant","s":""},{"c":"Glaciere","g":"Points fixes","k":"grand présentoir de glacières","s":""},{"c":"Rice","g":"Points fixes","k":"charges lourdes : riz, cuiseurs, seaux de lessive","s":""}],"Warehouse":[{"c":"Entrepôt","g":"Entrepôt","k":"zone unique pour l’instant","s":""}]};
+const ZONES_BUILTIN = JSON.parse(JSON.stringify(ZONES));
+const MAP_SHEET_AFTER = '2026-10-29';
+const LOCS = [ { id:'Store 1', name:'Balkuy', slug:'store1' }, { id:'Store 2', name:'Ouaga 2000', slug:'store2' }, { id:'Warehouse', name:'Entrepôt', slug:'' } ];
+const IDLE_MS = 10 * 60 * 1000;
+const LBL_URL = 'https://yacine5555.github.io/boutique/etiquettes.json';
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const bkey = b => String(b || '').trim().replace(/^0+/, '');
+const fmt = n => Math.round(Number(n) || 0).toLocaleString('fr-FR').replace(/ | /g, ' ');
+function ls(k, v){ try { if(v === undefined) return localStorage.getItem(k); if(v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch(e){ return null; } }
+function lsj(k, d){ try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch(e){ return d; } }
+function rid(p){ return p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+
+let URL_ = ls('inv_count_sync_url') || '', KEY = ls('inv_count_write_key') || '';
+let USERS = lsj('inv_count_users', []);
+let user = null, pin = '', pickName = null, lastActive = Date.now();
+let DATA = lsj('es_cache', null);            // { names, aliases, images, recount, generatedAt } — pas de quantités, pas de prix
+let ZIMG = lsj('s1981_zimg', {});            // photos de zones prises dans Stock1981 (même site)
+let QUEUE = lsj('es_queue', []);             // [{kind:'photo', lid, barcode, name, dataUrl} | {kind:'count', body}]
+let PHOTO_IDS = lsj('es_photo_ids', {});     // photo locale → id Drive
+let C = lsj('es_draft', null);               // étagère en cours { loc, zone, spot, items:[{barcode,name,count,photo}], startedAt }
+let V = { s:'home' };                        // écran : home | pick | count | valider
+let online = navigator.onLine, sending = false;
+let LBL = lsj('lbl_cfg', null);
+let VAL = { busy:false, err:'', groups:null };
+
+// ── zones (mêmes définitions que Stock1981, plans du Sheet compris) ──
+function applySheetZones(layouts){
+  Object.keys(ZONES_BUILTIN).forEach(k => { ZONES[k] = JSON.parse(JSON.stringify(ZONES_BUILTIN[k])); });
+  Object.keys(layouts || {}).forEach(loc => {
+    const L = layouts[loc];
+    if(!L || !L.layout || !Array.isArray(L.layout.items) || String(L.at || '') < MAP_SHEET_AFTER || !L.layout.zonesDefined) return;
+    if(!ZONES[loc]) ZONES[loc] = [];
+    L.layout.items.filter(i => i.t === 'zone' && i.code).forEach(i => {
+      let z = ZONES[loc].find(q => q.c === i.code);
+      if(!z){ z = { c: i.code }; ZONES[loc].push(z); }
+      z.g = i.g || ''; z.k = i.k || ''; z.s = i.s || ''; if(i.box) z.b = 1; else delete z.b;
+    });
+  });
+}
+applySheetZones(lsj('s1981_maps', {}));
+function zoneList(loc){ return (ZONES[loc] || []).filter(z => !z.b); }
+function parseShape(str){
+  const o = { rows:[], T:0, C:0, G:0, D:0 };
+  String(str || '').trim().split(/\s+/).forEach(t => {
+    const m = t.match(/^([TCGD])(\d+)$/i);
+    if(m){ o[m[1].toUpperCase()] = +m[2]; return; }
+    t.split(',').forEach(n => { const v = parseInt(n, 10); if(v > 0 && v <= 12) o.rows.push(v); });
+  });
+  return o;
+}
+function zoneSpots(z){ return z && z.s ? shapeSpots(z.c, z.s) : (z ? [{ code: z.c + '-W', label: 'Toute la zone' }] : []); }
+function shapeSpots(zone, shape){
+  const sh = parseShape(shape), out = [];
+  for(let s = sh.rows.length; s >= 1; s--){ const n = sh.rows[s-1]; for(let c = 1; c <= n; c++) out.push({ code: n > 1 ? `${zone}-${s}-${c}` : `${zone}-${s}`, label: 'Étagère ' + s + (n > 1 ? ' · case ' + c : '') }); }
+  for(let d = 1; d <= sh.T; d++) out.push({ code:`${zone}-T${d}`, label:'Tiroir ' + d });
+  for(let c = 1; c <= sh.C; c++) out.push({ code:`${zone}-C${c}`, label:'Côté · case ' + c });
+  for(let c = 1; c <= sh.G; c++) out.push({ code:`${zone}-G${c}`, label:'Côté gauche · case ' + c });
+  for(let c = 1; c <= sh.D; c++) out.push({ code:`${zone}-D${c}`, label:'Côté droit · case ' + c });
+  if(!out.length) out.push({ code: zone, label: 'Toute la zone' });
+  return out;
+}
+function spotLabel(loc, zone, spot){ const z = zoneList(loc).find(q => q.c === zone); const s = zoneSpots(z).find(x => x.code === spot); return s ? s.label : spot; }
+function locName(id){ const L = LOCS.find(l => l.id === id); return L ? L.name : id; }
+// Étiquette d'étagère : « S1-1B-4-2 » (S1 = Balkuy, S2 = Ouaga 2000). Clavier AZERTY corrigé.
+const AZ_MAP = { '&':'1', 'é':'2', '"':'3', "'":'4', '(':'5', '§':'6', 'è':'7', '!':'8', 'ç':'9', 'à':'0', ')':'-', 'q':'a', 'a':'q', 'w':'z', 'z':'w', 'Q':'A', 'A':'Q', 'W':'Z', 'Z':'W' };
+function parseShelf(raw){
+  const tries = [String(raw || '').trim()];
+  tries.push(tries[0].split('').map(ch => AZ_MAP[ch] || ch).join(''));
+  for(const t of tries){
+    const m = /^S([12])-(.+)$/i.exec(t); if(!m) continue;
+    const loc = 'Store ' + m[1], rest = m[2].toLowerCase();
+    const zs = zoneList(loc);
+    for(const z of zs){ const sp = zoneSpots(z).find(x => x.code.toLowerCase() === rest); if(sp) return { loc, zone: z.c, spot: sp.code }; }
+    let z = zs.find(q => q.c.toLowerCase() === rest);
+    if(!z){ const pre = zs.filter(q => q.c.toLowerCase().startsWith(rest)); if(pre.length === 1) z = pre[0]; }
+    if(z){ const sps = zoneSpots(z); return { loc, zone: z.c, spot: sps.length === 1 ? sps[0].code : '' }; }
+  }
+  return null;
+}
+function zonePhoto(loc, zone){
+  const im = ZIMG[loc] && ZIMG[loc][zone];
+  if(im && im.id) return 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(im.id) + '&sz=w600';
+  const L = LOCS.find(l => l.id === loc); return L && L.slug ? `images/zones/${L.slug}/${encodeURIComponent(zone)}.jpg` : '';
+}
+function aliasOf(raw){ const s = String(raw || '').trim(); const a = DATA && DATA.aliases ? DATA.aliases[bkey(s)] : null; return a || s; }
+function nameOf(bc){ const k = bkey(aliasOf(bc)); return DATA && DATA.names ? (DATA.names[k] || '') : ''; }
+function imgOf(bc){ const k = bkey(aliasOf(bc)); return DATA && DATA.images ? (DATA.images[k] || '') : ''; }
+function localPhoto(it){ return it && it.photo ? (photoData(it.photo) || driveThumb(PHOTO_IDS[it.photo] || '')) : ''; }
+function driveThumb(id){ return id ? 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(id) + '&sz=w600' : ''; }
+function photoData(lid){ const q = QUEUE.find(o => o.kind === 'photo' && o.lid === lid); return q ? q.dataUrl : ''; }
+function initials(name, bc){ const w = String(name || '').replace(/[^A-Za-zÀ-ÿ0-9 ]/g, ' ').split(/\s+/).filter(Boolean); return w.length ? (w[0][0] + (w[1] ? w[1][0] : '')).toUpperCase() : String(bc || '').slice(-2); }
+function picOf(it){ return localPhoto(it) || imgOf(it.barcode); }
+function imgTag(src, fallback){ return src ? `<img src="${esc(src)}" alt="" loading="lazy" onerror="this.replaceWith(document.createTextNode('${esc(fallback)}'))">` : esc(fallback); }
+
+// ── réseau ──────────────────────────────────────────────
+async function api(params){
+  const u = URL_ + (URL_.includes('?') ? '&' : '?') + new URLSearchParams(Object.assign({ key: KEY }, params));
+  const r = await fetch(u, { cache:'no-store' }); return r.json();
+}
+async function post(body){
+  const r = await fetch(URL_, { method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ key: KEY }, body)) });
+  return r.json();
+}
+async function loadData(){
+  if(!URL_ || !KEY) return;
+  try {
+    const d = await api({ action:'getStaffData' });
+    if(!d || !d.success) throw new Error((d && d.error) || 'Réponse invalide');
+    DATA = { names: d.names || {}, aliases: d.aliases || {}, images: d.images || {}, recount: d.recount || [], generatedAt: d.generatedAt };
+    ls('es_cache', JSON.stringify(DATA)); online = true;
+  } catch(e){ if(!/Failed to fetch|NetworkError|Load failed/i.test(e.message || '')) toast('Le Sheet ne répond pas comme prévu : collez « LATEST - Code GS » et redéployez.'); online = false; }
+  render();
+  try { const d = await api({ action:'getZonePhotos' }); if(d && d.success && d.images){ ZIMG = d.images; ls('s1981_zimg', JSON.stringify(ZIMG)); } } catch(e){}
+  try { const d = await api({ action:'getMapLayouts' }); if(d && d.success && d.layouts){ ls('s1981_maps', JSON.stringify(d.layouts)); applySheetZones(d.layouts); } } catch(e){}
+}
+async function refreshUsers(){
+  if(!URL_ || !KEY) return;
+  try { const d = await api({ action:'getCounterUsers' }); if(d && d.success && Array.isArray(d.users)){ USERS = d.users; ls('inv_count_users', JSON.stringify(USERS)); } } catch(e){}
+}
+function saveQueue(){ ls('es_queue', JSON.stringify(QUEUE)); ls('es_photo_ids', JSON.stringify(PHOTO_IDS)); }
+// Envoi : les photos d'abord (le comptage garde l'id Drive de chaque photo), puis les comptages.
+async function flush(){
+  if(sending || !QUEUE.length || !URL_) return;
+  sending = true; render();
+  let net = false;
+  for(const o of QUEUE.slice()){
+    try {
+      if(o.kind === 'photo'){
+        const d = await post({ action:'staffPhoto', by: o.by, userHash: o.hash, barcode: o.barcode, name: o.name, dataUrl: o.dataUrl });
+        if(d && d.success){ PHOTO_IDS[o.lid] = d.id; QUEUE = QUEUE.filter(x => x !== o); }
+        else if(d && d.error){ toast('Photo refusée : ' + d.error); QUEUE = QUEUE.filter(x => x !== o); }
+      } else if(o.kind === 'count'){
+        if(o.body.items.some(it => it.photo && !PHOTO_IDS[it.photo] && QUEUE.some(x => x.kind === 'photo' && x.lid === it.photo))) continue;
+        const body = Object.assign({}, o.body, { items: o.body.items.map(it => Object.assign({}, it, { photo: it.photo ? (PHOTO_IDS[it.photo] || '') : '' })) });
+        const d = await post(Object.assign({ action:'staffCount', by: o.by, userHash: o.hash }, body));
+        if(d && d.success){ QUEUE = QUEUE.filter(x => x !== o); }
+        else if(d && d.error){
+          if(/Unknown action|Missing name or barcode|Invalid/i.test(d.error)){ toast('Comptage gardé sur le téléphone : le Sheet n’est pas encore à jour.'); break; }
+          toast(d.error); if(/Utilisateur|code/i.test(d.error)) QUEUE = QUEUE.filter(x => x !== o);
+        }
+      }
+      saveQueue(); online = true;
+    } catch(e){ net = true; online = false; break; }
+  }
+  saveQueue(); sending = false; render();
+  if(!net && !QUEUE.some(o => o.kind === 'count')) loadData();
+}
+window.addEventListener('online', () => { online = true; flush(); loadData(); });
+window.addEventListener('offline', () => { online = false; render(); });
+
+// ── écrans ──────────────────────────────────────────────
+function go(v){ V = v; history.pushState(V, ''); render(); window.scrollTo(0, 0); }
+window.addEventListener('popstate', e => { V = e.state || { s:'home' }; closeSheet(); render(); });
+$('#back').onclick = () => history.back();
+$('#who').onclick = () => openSheet(`<h3>${esc(user ? user.name : '')}</h3><button class="go" id="lo">Changer d’utilisateur</button><button class="ghost" id="lx">Fermer</button>`, () => { $('#lo').onclick = lock; $('#lx').onclick = closeSheet; });
+function waitingCounts(){ return QUEUE.filter(o => o.kind === 'count').length; }
+function render(){
+  const net = $('#net');
+  const w = waitingCounts();
+  net.className = 'net' + (online ? '' : ' off');
+  net.textContent = sending ? 'Envoi…' : !online ? (w ? 'Hors ligne · ' + w + ' à envoyer' : 'Hors ligne') : (w ? w + ' à envoyer' : 'En ligne');
+  $('#who').hidden = !user; if(user) $('#who').textContent = user.name;
+  $('#back').hidden = V.s === 'home';
+  const t = $('#title'), m = $('#main'), f = $('#foot');
+  f.innerHTML = '';
+  if(V.s === 'home'){ t.innerHTML = 'Empire Staff<small>' + esc(new Date().toLocaleDateString('fr-FR', { weekday:'long', day:'numeric', month:'long' })) + '</small>'; m.innerHTML = homeHTML(); bindHome(); }
+  else if(V.s === 'pick'){ t.innerHTML = '📦 Compter<small>Quelle étagère ?</small>'; m.innerHTML = pickHTML(); bindPick(); }
+  else if(V.s === 'count'){ t.innerHTML = C ? esc(C.zone) + ' · ' + esc(spotLabel(C.loc, C.zone, C.spot)) + '<small>' + esc(locName(C.loc)) + '</small>' : 'Compter'; m.innerHTML = countHTML(); bindCount(); }
+  else if(V.s === 'valider'){ t.innerHTML = '✅ À valider<small>Comptages du personnel</small>'; m.innerHTML = valHTML(); bindVal(); }
+}
+function isAdmin(){ return user && user.role === 'Admin'; }
+function homeHTML(){
+  let h = '';
+  if(!online) h += `<div class="notice warn">Pas de réseau : vous pouvez compter quand même. Tout part dès que le réseau revient.</div>`;
+  if(C && (C.items.length || C.spot)) h += `<button class="big okc" data-act="resume"><span>⏯</span><div>Reprendre ${esc(C.zone)}<small>${esc(spotLabel(C.loc, C.zone, C.spot))} · ${C.items.length} produit(s) déjà scanné(s)</small></div></button>`;
+  h += `<button class="big" data-act="count"><span>📦</span><div>Compter<small>Une étagère à la fois</small></div></button>`;
+  const rc = (DATA && DATA.recount) || [];
+  if(rc.length){
+    h += `<div class="sect">↻ À recompter</div><div class="grid">` + rc.map(r => `<button class="todo" data-rc="${esc(r.join('|'))}">${esc(r[1])}<small>${esc(locName(r[0]))} · ${esc(spotLabel(r[0], r[1], r[2]))}</small></button>`).join('') + `</div>`;
+  }
+  if(isAdmin()) h += `<div class="sect">Admin</div><button class="big alt" data-act="valider"><span>✅</span><div>À valider<small>Garder un comptage ou faire recompter</small></div></button>`;
+  const w = waitingCounts();
+  if(w) h += `<div class="notice ${online ? 'ok' : 'warn'}">${w} comptage(s) sur ce téléphone, pas encore envoyé(s).${online ? ' Envoi en cours…' : ''}</div>`;
+  return h;
+}
+function bindHome(){
+  const r = document.querySelector('[data-act="resume"]'); if(r) r.onclick = () => go({ s:'count' });
+  document.querySelector('[data-act="count"]').onclick = () => { if(C && C.items.length) return askDrop(() => go({ s:'pick' })); C = null; saveDraft(); go({ s:'pick' }); };
+  const v = document.querySelector('[data-act="valider"]'); if(v) v.onclick = () => { go({ s:'valider' }); loadVal(); };
+  document.querySelectorAll('[data-rc]').forEach(b => b.onclick = () => { const [loc, zone, spot] = b.dataset.rc.split('|'); startShelf({ loc, zone, spot }); });
+  if(QUEUE.length && online) flush();
+}
+function askDrop(then){
+  openSheet(`<h3>Un comptage n’est pas fini</h3><div class="sub">${esc(C.zone)} · ${esc(spotLabel(C.loc, C.zone, C.spot))} · ${C.items.length} produit(s)</div>
+    <button class="go ok" id="d1">Le reprendre</button><button class="ghost" id="d2" style="color:var(--bad)">L’effacer et compter autre chose</button>`, () => {
+    $('#d1').onclick = () => { closeSheet(); go({ s:'count' }); };
+    $('#d2').onclick = () => { C = null; saveDraft(); closeSheet(); then(); };
+  });
+}
+
+// ── choisir l'étagère : scanner l'étiquette, ou toucher ──
+function pickHTML(){
+  const loc = V.loc || ls('es_loc') || 'Store 1';
+  let h = `<div class="card"><b style="font-size:19px">Scannez l’étiquette de l’étagère</b>
+    <div class="scanin" style="margin-top:10px"><input id="scan" inputmode="text" autocomplete="off" autocapitalize="characters" placeholder="Étiquette (ex. S1-1B-4)"><button id="ok">OK</button><button class="cam" id="cam" aria-label="Appareil photo">📷</button></div></div>
+    <div class="sect">Ou touchez</div><div class="tabs">${LOCS.filter(L => zoneList(L.id).length).map(L => `<button data-loc="${esc(L.id)}" class="${L.id === loc ? 'on' : ''}">${esc(L.name)}</button>`).join('')}</div>`;
+  if(!V.zone) h += `<div class="grid">${zoneList(loc).map(z => `<button data-z="${esc(z.c)}">${esc(z.c)}${z.k ? `<small>${esc(z.k)}</small>` : ''}</button>`).join('')}</div>`;
+  else {
+    const z = zoneList(loc).find(q => q.c === V.zone);
+    const ph = zonePhoto(loc, V.zone);
+    h += `<div class="shelfhead card">${ph ? `<img src="${esc(ph)}" alt="" onerror="this.remove()">` : ''}<div><b>Zone ${esc(V.zone)}</b><span class="sub">Touchez l’étagère</span></div></div>
+      <div class="grid">${zoneSpots(z).map(sp => `<button data-sp="${esc(sp.code)}">${esc(sp.code.replace(V.zone + '-', ''))}<small>${esc(sp.label)}</small></button>`).join('')}</div>
+      <button class="ghost" data-act="zones">‹ Autres zones</button>`;
+  }
+  return h;
+}
+function bindPick(){
+  const loc = V.loc || ls('es_loc') || 'Store 1';
+  const inp = $('#scan');
+  const take = raw => { raw = String(raw || '').trim(); if(!raw) return; const sh = parseShelf(raw);
+    if(!sh){ beep(false); toast(/^\d{6,}$/.test(raw) ? 'C’est un produit. Scannez d’abord l’étiquette de l’étagère.' : 'Étiquette inconnue. Réessayez ou touchez l’étagère.'); return; }
+    if(!sh.spot){ go({ s:'pick', loc: sh.loc, zone: sh.zone }); return; }
+    beep(true); startShelf(sh); };
+  inp.onkeydown = e => { if(e.key === 'Enter'){ e.preventDefault(); const v = inp.value; inp.value = ''; take(v); } };
+  $('#ok').onclick = () => { const v = inp.value; inp.value = ''; take(v); };
+  $('#cam').onclick = () => openCamera(code => take(code), true);
+  document.querySelectorAll('[data-loc]').forEach(b => b.onclick = () => { ls('es_loc', b.dataset.loc); V = { s:'pick', loc: b.dataset.loc }; history.replaceState(V, ''); render(); });
+  document.querySelectorAll('[data-z]').forEach(b => b.onclick = () => {
+    const z = zoneList(loc).find(q => q.c === b.dataset.z), sps = zoneSpots(z);
+    if(sps.length === 1) return startShelf({ loc, zone: z.c, spot: sps[0].code });
+    V = { s:'pick', loc, zone: z.c }; history.replaceState(V, ''); render(); window.scrollTo(0, 0);
+  });
+  document.querySelectorAll('[data-sp]').forEach(b => b.onclick = () => startShelf({ loc, zone: V.zone, spot: b.dataset.sp }));
+  const zb = document.querySelector('[data-act="zones"]'); if(zb) zb.onclick = () => { V = { s:'pick', loc }; history.replaceState(V, ''); render(); };
+  setTimeout(() => inp.focus({ preventScroll: true }), 50);
+}
+function startShelf(sh){
+  if(C && C.items.length && !(C.loc === sh.loc && C.spot === sh.spot)) return askDrop(() => startShelf(sh));
+  if(!C || C.loc !== sh.loc || C.spot !== sh.spot) C = { loc: sh.loc, zone: sh.zone, spot: sh.spot, items: [], startedAt: new Date().toISOString() };
+  ls('es_loc', sh.loc); saveDraft();
+  V = { s:'count' }; history.replaceState(V, ''); render(); window.scrollTo(0, 0);
+}
+
+// ── compter une étagère ─────────────────────────────────
+function saveDraft(){ ls('es_draft', C ? JSON.stringify(C) : null); }
+function countHTML(){
+  if(!C) return '<p class="sub">Aucun comptage en cours.</p>';
+  const ph = zonePhoto(C.loc, C.zone);
+  const n = C.items.reduce((a, i) => a + i.count, 0);
+  let h = `<div class="card shelfhead">${ph ? `<img src="${esc(ph)}" alt="" onerror="this.remove()">` : ''}<div><b>${esc(C.zone)} · ${esc(spotLabel(C.loc, C.zone, C.spot))}</b><span class="sub">Scannez chaque article, un par un. 1 scan = 1 article.</span></div></div>
+    <div class="scanin"><input id="scan" inputmode="numeric" autocomplete="off" placeholder="Scannez un article"><button id="ok">OK</button><button class="cam" id="cam" aria-label="Appareil photo">📷</button></div>`;
+  if(C.items.length){
+    const it = C.items[0], src = picOf(it);
+    h += `<div class="last ${C.flash ? 'flash' : ''}"><div class="pic">${imgTag(src, initials(it.name, it.barcode))}</div><div class="nm">${esc(it.name || 'Produit inconnu')}${!src ? `<br><button class="photo-btn" data-ph="0">📷 Prendre la photo</button>` : ''}</div><div class="n">×${it.count}</div></div>`;
+  }
+  h += `<div class="sect">${C.items.length} produit(s) · ${fmt(n)} article(s)</div>`;
+  h += C.items.length ? `<div class="card" style="padding:4px 8px">` + C.items.map((it, i) => { const src = picOf(it); return `<div class="row"><span class="th">${imgTag(src, initials(it.name, it.barcode))}</span><div class="nm">${esc(it.name || 'Produit inconnu')}<small>${esc(it.barcode)}</small>${!src ? `<button class="photo-btn" data-ph="${i}">📷 Photo</button>` : ''}</div><div class="qty"><button data-dec="${i}" aria-label="Moins">−</button><b>${it.count}</b><button data-inc="${i}" aria-label="Plus">+</button></div></div>`; }).join('') + `</div>`
+    : `<p class="sub" style="text-align:center;margin:28px 0">Scannez le premier article de l’étagère.<br>N’oubliez pas le tiroir s’il y en a un.</p>`;
+  return h;
+}
+function bindCount(){
+  if(!C){ return; }
+  $('#foot').innerHTML = `<div class="foot"><button class="ghost" id="cq">Annuler</button><button class="go ok" id="cs">${C.items.length ? 'Terminer ✔' : 'Étagère vide'}</button></div>`;
+  C.flash = false;
+  const inp = $('#scan');
+  inp.onkeydown = e => { if(e.key === 'Enter'){ e.preventDefault(); const v = inp.value; inp.value = ''; addScan(v); } };
+  $('#ok').onclick = () => { const v = inp.value; inp.value = ''; addScan(v); inp.focus({ preventScroll: true }); };
+  $('#cam').onclick = () => openCamera(null, false);
+  document.querySelectorAll('[data-inc]').forEach(b => b.onclick = () => { C.items[+b.dataset.inc].count++; saveDraft(); render(); });
+  document.querySelectorAll('[data-dec]').forEach(b => b.onclick = () => { const i = +b.dataset.dec, it = C.items[i]; it.count--; if(it.count <= 0) C.items.splice(i, 1); saveDraft(); render(); });
+  document.querySelectorAll('[data-ph]').forEach(b => b.onclick = () => takePhoto(+b.dataset.ph));
+  $('#cq').onclick = () => {
+    if(!C.items.length){ C = null; saveDraft(); go({ s:'home' }); return; }
+    openSheet(`<h3>Annuler ce comptage ?</h3><div class="sub">${C.items.length} produit(s) scanné(s) seront perdus.</div><button class="go bad" id="q1">Oui, annuler</button><button class="ghost" id="q0">Continuer à compter</button>`, () => {
+      $('#q1').onclick = () => { C = null; saveDraft(); closeSheet(); go({ s:'home' }); };
+      $('#q0').onclick = closeSheet;
+    });
+  };
+  $('#cs').onclick = finishShelf;
+  if(!document.querySelector('.sheetbg')) setTimeout(() => inp.focus({ preventScroll: true }), 40);
+}
+function addScan(raw){
+  raw = String(raw || '').trim(); if(!raw || !C) return;
+  if(parseShelf(raw)){ beep(false); toast('C’est une étiquette d’étagère. Touchez d’abord « Terminer ✔ ».'); return; }
+  const code = aliasOf(raw);
+  if(!/^\d{4,20}$/.test(code)){ beep(false); toast('Code illisible. Rescannez.'); return; }
+  const sh = lblShared(code);
+  if(sh) return lblAsk(sh, (c2, nm) => addCode(c2, nm));
+  addCode(code);
+}
+function addCode(code, nm){
+  const k = bkey(code);
+  const i = C.items.findIndex(it => bkey(it.barcode) === k);
+  if(i >= 0){ const it = C.items.splice(i, 1)[0]; it.count++; C.items.unshift(it); }
+  else C.items.unshift({ barcode: code, name: nameOf(code) || nm || '', count: 1 });
+  C.flash = true; beep(true); saveDraft(); render();
+}
+function finishShelf(){
+  const n = C.items.reduce((a, i) => a + i.count, 0);
+  const noPic = C.items.filter(it => !picOf(it)).length;
+  openSheet(`<h3>${C.items.length ? 'Envoyer ce comptage ?' : 'Cette étagère est vide ?'}</h3>
+    <div class="sub">${esc(locName(C.loc))} · ${esc(C.zone)} · ${esc(spotLabel(C.loc, C.zone, C.spot))}</div>
+    <div class="card" style="margin-top:10px;font-size:20px;font-weight:800;text-align:center">${C.items.length} produit(s) · ${fmt(n)} article(s)</div>
+    ${noPic ? `<div class="notice warn">${noPic} produit(s) sans photo. Vous pouvez revenir prendre la photo.</div>` : ''}
+    <div class="sub">Vous avez bien compté le tiroir aussi ?</div>
+    <button class="go ok" id="s1">Oui, envoyer</button><button class="ghost" id="s0">Revenir au comptage</button>`, () => {
+    $('#s0').onclick = closeSheet;
+    $('#s1').onclick = () => {
+      if(!user){ closeSheet(); lock(); return; }
+      const body = { opId: rid('sc'), location: C.loc, zone: C.zone, spot: C.spot, at: new Date().toISOString(),
+        items: C.items.map(it => ({ barcode: it.barcode, name: it.name, count: it.count, photo: it.photo || '' })) };
+      QUEUE.push({ kind:'count', body, by: user.name, hash: user.hash });
+      if(DATA && DATA.recount) DATA.recount = DATA.recount.filter(r => !(r[0] === C.loc && r[2] === C.spot));
+      saveQueue(); C = null; saveDraft(); closeSheet();
+      V = { s:'pick', loc: body.location, zone: body.zone }; history.replaceState(V, ''); render();
+      toast(online ? '✅ Envoyé. Scannez l’étagère suivante.' : '✅ Gardé sur le téléphone. Scannez l’étagère suivante.');
+      flush();
+    };
+  });
+}
+// 📷 Photo d'un produit sans photo : réduite à 640 px, gardée sur le téléphone, envoyée avec le comptage.
+function takePhoto(i){
+  const it = C && C.items[i]; if(!it) return;
+  const inp = $('#photoin'); inp.value = '';
+  inp.onchange = () => {
+    const f = inp.files && inp.files[0]; if(!f) return;
+    const img = new Image(), url = URL.createObjectURL(f);
+    img.onload = () => {
+      const s = Math.min(1, 640 / Math.max(img.width, img.height)), cv = document.createElement('canvas');
+      cv.width = Math.round(img.width * s); cv.height = Math.round(img.height * s);
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url);
+      const dataUrl = cv.toDataURL('image/jpeg', 0.72), lid = rid('p');
+      const cur = C && C.items.find(x => x.barcode === it.barcode); if(!cur) return;
+      if(cur.photo) QUEUE = QUEUE.filter(o => !(o.kind === 'photo' && o.lid === cur.photo));
+      cur.photo = lid;
+      QUEUE.push({ kind:'photo', lid, barcode: cur.barcode, name: cur.name, dataUrl, by: user.name, hash: user.hash });
+      saveQueue(); saveDraft(); render(); toast('📷 Photo gardée');
+    };
+    img.onerror = () => toast('Photo illisible. Réessayez.');
+    img.src = url;
+  };
+  inp.click();
+}
+
+// ── codes partagés (un code-barres sur plusieurs produits) ──
+(async () => { try { const r = await fetch(LBL_URL + '?t=' + Date.now(), { cache:'no-store' }); if(r.ok){ const d = await r.json(); if(d && Array.isArray(d.shared)){ LBL = d; ls('lbl_cfg', JSON.stringify(d)); } } } catch(e){} })();
+function lblShared(code){ const k = bkey(code); if(!LBL || !k) return null; return (LBL.shared || []).find(s => bkey(s.code) === k && (s.products || []).length > 1) || null; }
+function lblAsk(sh, cb){
+  beep(false);
+  openSheet(`<h3 style="color:var(--bad)">⚠ Ce code est sur ${sh.products.length} produits</h3><div class="sub">Regardez le produit. Lequel est-ce ?</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0">` + sh.products.map((p, i) => {
+      const src = p.photo ? 'images/products/' + encodeURIComponent(p.photo) : '';
+      return `<button data-l="${i}" style="padding:8px;border-radius:14px;border:2px solid var(--line);background:#fff;color:#111;display:flex;flex-direction:column;gap:6px;align-items:center">${src ? `<img src="${esc(src)}" alt="" style="width:100%;height:120px;object-fit:contain">` : ''}<b>${esc(p.short || p.name)}</b></button>`;
+    }).join('') + `</div><button class="ghost" id="lx">Annuler</button>`, () => {
+    $('#lx').onclick = closeSheet;
+    document.querySelectorAll('[data-l]').forEach(b => b.onclick = () => {
+      const p = sh.products[+b.dataset.l];
+      if(p.name === sh.keeper || !p.code || sh.labels === false){ closeSheet(); cb(p.code || sh.code, p.name); return; }
+      openSheet(`<h3>🏷 Collez l’étiquette sur ce produit</h3><div class="card"><b>${esc(p.name)}</b><br><span class="sub">${esc(p.code)}</span></div><div class="sub">Ne le comptez pas sans étiquette.</div><button class="go" id="lok">Étiquette collée ✔</button><button class="ghost" id="lx2">Annuler</button>`, () => {
+        $('#lx2').onclick = closeSheet; $('#lok').onclick = () => { closeSheet(); cb(p.code, p.name); };
+      });
+    });
+  });
+}
+
+// ── ✅ À valider (codes Admin) ───────────────────────────
+async function loadVal(){
+  if(!user || !isAdmin()) return;
+  VAL.busy = true; VAL.err = ''; render();
+  try {
+    const d = await post({ action:'staffCountsList', by: user.name, userHash: user.hash });
+    if(!d || !d.success) throw new Error((d && d.error) || 'Réponse invalide');
+    VAL.groups = d.groups || [];
+  } catch(e){ VAL.err = /fetch|Network|Load failed/i.test(e.message) ? 'Pas de réseau.' : e.message; }
+  VAL.busy = false; render();
+}
+const ST_BADGE = { '1er comptage': ['wait', '1 seul comptage'], 'Concordant': ['ok', '✔ 2 comptages identiques'], 'Écart': ['warn', '⚠ 2 comptages différents'] };
+function valHTML(){
+  if(!isAdmin()) return '<p class="sub">Réservé aux codes Admin.</p>';
+  let h = `<button class="ghost" data-act="vre" style="margin:0 0 12px">↻ Rafraîchir</button>`;
+  if(VAL.busy) h += `<div class="notice ok">Chargement…</div>`;
+  if(VAL.err) h += `<div class="notice bad">${esc(VAL.err)}</div>`;
+  if(VAL.groups && !VAL.groups.length) h += `<p class="sub" style="text-align:center;margin:30px 0">Rien à valider. 👍</p>`;
+  (VAL.groups || []).forEach((g, gi) => {
+    const cs = g.counts.slice(-2);
+    const st = cs[cs.length - 1].status, b = ST_BADGE[st] || ['wait', st];
+    const keys = {}; const name = {}; const pic = {};
+    cs.forEach(c => c.items.forEach(it => { const k = bkey(it.barcode); keys[k] = 1; name[k] = name[k] || it.name; if(it.photo) pic[k] = driveThumb(it.photo); }));
+    Object.keys(g.now || {}).forEach(k => { keys[k] = 1; name[k] = name[k] || (g.names || {})[k]; });
+    const qty = (c, k) => c.items.filter(it => bkey(it.barcode) === k).reduce((a, it) => a + (Number(it.count) || 0), 0);
+    const rows = Object.keys(keys).sort((a, b2) => String(name[a] || a).localeCompare(String(name[b2] || b2))).map(k => {
+      const v = cs.map(c => qty(c, k)), now = (g.now || {})[k] || 0;
+      const diff = cs.length === 2 && v[0] !== v[1];
+      const src = pic[k] || imgOf(k);
+      return `<tr><td>${src ? `<img class="mini" src="${esc(src)}" alt="">` : ''}${esc(name[k] || k)}</td>${v.map(x => `<td class="${diff ? 'diff' : ''}">${x}</td>`).join('')}<td class="sub">${now}</td></tr>`;
+    }).join('');
+    const when = c => { const d = new Date(c.at); return isNaN(d) ? '' : d.toLocaleString('fr-FR', { weekday:'short', hour:'2-digit', minute:'2-digit' }); };
+    h += `<div class="card"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b style="font-size:19px">${esc(locName(g.location))} · ${esc(g.zone)} · ${esc(spotLabel(g.location, g.zone, g.spot))}</b><span class="badge ${b[0]}">${esc(b[1])}</span></div>
+      <div class="sub">${cs.map(c => esc(c.by) + ' (' + esc(when(c)) + ')').join(' · ')}</div>
+      <table class="vtab"><tr><th>Produit</th>${cs.map(c => `<th>${esc(c.by)}</th>`).join('')}<th class="sub">Stock actuel</th></tr>${rows || `<tr><td colspan="${cs.length + 2}" class="sub">Étagère vide</td></tr>`}</table>
+      <div class="vbtns">${cs.length === 1 || st === 'Concordant' ? `<button class="go ok" data-keep="${gi}|${esc(cs[cs.length - 1].id)}">✔ Valider</button>` : cs.map(c => `<button class="go" data-keep="${gi}|${esc(c.id)}">Garder ${esc(c.by)}</button>`).join('')}<button class="ghost" data-rec="${gi}">↻ Recompter</button></div></div>`;
+  });
+  return h;
+}
+function bindVal(){
+  const r = document.querySelector('[data-act="vre"]'); if(r) r.onclick = loadVal;
+  document.querySelectorAll('[data-keep]').forEach(b => b.onclick = () => { const [gi, id] = b.dataset.keep.split('|'); decide(+gi, 'garder', id, b); });
+  document.querySelectorAll('[data-rec]').forEach(b => b.onclick = () => decide(+b.dataset.rec, 'recompter', '', b));
+}
+async function decide(gi, decision, keepId, btn){
+  const g = VAL.groups && VAL.groups[gi]; if(!g) return;
+  btn.disabled = true; btn.textContent = '…';
+  try {
+    const d = await post({ action:'staffCountDecide', by: user.name, userHash: user.hash, ids: g.counts.map(c => c.id), decision, keepId });
+    if(!d || !d.success) throw new Error((d && d.error) || 'Échec');
+    toast(decision === 'garder' ? '✔ Stock de l’étagère mis à jour' + (d.note ? ' (' + d.note + ')' : '') : '↻ Étagère à recompter');
+    VAL.groups.splice(gi, 1); render();
+  } catch(e){ toast(/fetch|Network|Load failed/i.test(e.message) ? 'Pas de réseau. Réessayez.' : e.message); btn.disabled = false; render(); }
+}
+
+// ── appareil photo (BarcodeDetector, sinon ZXing) ───────
+let camStream = null, camTimer = null, zxReader = null;
+async function openCamera(onCode, once){
+  const box = document.createElement('div'); box.className = 'camwrap'; box.id = 'camw';
+  box.innerHTML = '<video playsinline muted></video><div class="frame"></div><div class="ui"><span id="camtxt">Visez le code-barres</span><button id="camx">Terminé</button></div>';
+  document.body.appendChild(box);
+  $('#camx').onclick = closeCamera;
+  const video = box.querySelector('video');
+  let last = '', lastAt = 0;
+  const hit = code => { const now = Date.now(); if(code === last && now - lastAt < 1800) return; last = code; lastAt = now;
+    if(once){ closeCamera(); onCode(code); return; }
+    addScan(code); const t = $('#camtxt'); if(t) t.textContent = '✔ ' + (nameOf(code) || code) + ' — suivant'; };
+  try {
+    if('BarcodeDetector' in window){
+      camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      video.srcObject = camStream; await video.play();
+      const det = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf', 'qr_code'] });
+      camTimer = setInterval(async () => { try { const r = await det.detect(video); if(r[0]) hit(r[0].rawValue); } catch(e){} }, 250);
+    } else {
+      if(!window.ZXing) await new Promise((ok, ko) => { const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js'; sc.onload = ok; sc.onerror = ko; document.head.appendChild(sc); });
+      zxReader = new ZXing.BrowserMultiFormatReader();
+      await zxReader.decodeFromConstraints({ video: { facingMode: 'environment' } }, video, r => { if(r) hit(r.getText()); });
+    }
+  } catch(e){ const t = $('#camtxt'); if(t) t.textContent = 'Appareil photo indisponible. Autorisez la caméra pour ce site.'; }
+}
+function closeCamera(){
+  clearInterval(camTimer); camTimer = null;
+  try { if(zxReader) zxReader.reset(); } catch(e){} zxReader = null;
+  if(camStream){ camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+  const b = $('#camw'); if(b) b.remove();
+  render();
+}
+
+// ── petits outils ───────────────────────────────────────
+let beepCtx = null;
+function beep(ok){
+  try {
+    beepCtx = beepCtx || new (window.AudioContext || window.webkitAudioContext)();
+    for(let k = 0; k < (ok ? 1 : 3); k++){
+      const o = beepCtx.createOscillator(), g = beepCtx.createGain();
+      o.frequency.value = ok ? 1200 : 220; o.connect(g); g.connect(beepCtx.destination);
+      const t0 = beepCtx.currentTime + k * 0.18; g.gain.setValueAtTime(0.15, t0); o.start(t0); o.stop(t0 + (ok ? 0.08 : 0.12));
+    }
+  } catch(e){}
+  if(navigator.vibrate) navigator.vibrate(ok ? 30 : [80, 60, 80]);
+}
+let toastT;
+function toast(msg){ const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 3200); }
+function openSheet(html, bind){
+  closeSheet();
+  const bg = document.createElement('div'); bg.className = 'sheetbg';
+  bg.innerHTML = `<div class="sheet" role="dialog" aria-modal="true">${html}</div>`;
+  bg.onclick = e => { if(e.target === bg) closeSheet(); };
+  document.body.appendChild(bg); if(bind) bind();
+}
+function closeSheet(){ document.querySelectorAll('.sheetbg').forEach(b => b.remove()); }
+
+// ── connexion (mêmes noms et codes que Stock1981) ───────
+async function hashCode(name, code){
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('b1981|' + String(name).trim().toLowerCase() + '|' + code));
+  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+function activeUsers(){ return USERS.filter(u => u.active !== false && u.role !== 'Formation'); }
+function lock(){ user = null; pin = ''; ls('es_auth', null); closeSheet(); $('#lock').hidden = false; drawLock(''); }
+function drawLock(msg){
+  const box = $('#lockbox');
+  if(!URL_ || !KEY){
+    box.innerHTML = `<div class="logo">Empire <b>Staff</b></div><p>Premier lancement : collez le lien du Sheet et la clé (les mêmes que dans Stock1981).</p>
+      <input id="lu" placeholder="https://script.google.com/…/exec"><input id="lk" placeholder="Clé d’écriture">
+      <button class="go" id="lsave" style="max-width:420px;margin:12px auto">Enregistrer</button><div class="lockerr">${esc(msg)}</div>`;
+    $('#lsave').onclick = async () => {
+      const u = $('#lu').value.trim(), k = $('#lk').value.trim();
+      if(!/^https:\/\/script\.google\.com\//.test(u) || !k) return drawLock('Lien ou clé manquant.');
+      URL_ = u; KEY = k; ls('inv_count_sync_url', u); ls('inv_count_write_key', k);
+      await refreshUsers(); drawLock(''); loadData();
+    };
+    return;
+  }
+  const users = activeUsers();
+  if(!users.length){
+    box.innerHTML = `<div class="logo">Empire <b>Staff</b></div><p>Aucun code trouvé. Demandez à Yacine de créer votre code.</p><button class="go" id="lretry" style="max-width:420px;margin:12px auto">Réessayer</button><div class="lockerr">${esc(msg)}</div>`;
+    $('#lretry').onclick = async () => { await refreshUsers(); drawLock(activeUsers().length ? '' : 'Toujours aucun code (réseau ?).'); };
+    return;
+  }
+  if(!pickName || !users.find(u => u.name === pickName)) pickName = (users.find(u => u.name === ls('inv_count_last_user')) || users[0]).name;
+  box.innerHTML = `<div class="logo">Empire <b>Staff</b></div><p style="font-size:19px">Qui êtes-vous ?</p>
+    <div class="users">${users.map(u => `<button data-u="${esc(u.name)}" aria-pressed="${u.name === pickName}">${esc(u.name)}</button>`).join('')}</div>
+    <p>Votre code</p><div class="dots">${[0,1,2,3].map(i => `<i class="${i < pin.length ? 'f' : ''}"></i>`).join('')}</div>
+    <div class="lockerr">${esc(msg)}</div>
+    <div class="pad">${['1','2','3','4','5','6','7','8','9','','0','⌫'].map(k => k ? `<button data-k="${k}" aria-label="${k === '⌫' ? 'Effacer' : k}">${k}</button>` : '<span></span>').join('')}</div>`;
+  box.querySelectorAll('[data-u]').forEach(b => b.onclick = () => { pickName = b.dataset.u; pin = ''; drawLock(''); });
+  box.querySelectorAll('[data-k]').forEach(b => b.onclick = () => key(b.dataset.k));
+}
+async function key(k){
+  if(k === '⌫'){ pin = pin.slice(0, -1); return drawLock(''); }
+  if(pin.length >= 4) return;
+  pin += k; drawLock('');
+  if(pin.length < 4) return;
+  const u = activeUsers().find(x => x.name === pickName);
+  const h = await hashCode(pickName, pin); pin = '';
+  if(!u || u.hash !== h) return drawLock('Code incorrect.');
+  signIn(u);
+}
+document.addEventListener('keydown', e => { if($('#lock').hidden) return; if(/^[0-9]$/.test(e.key)) key(e.key); else if(e.key === 'Backspace') key('⌫'); });
+function signIn(u){
+  user = { name: u.name, role: u.role, hash: u.hash }; lastActive = Date.now();
+  ls('es_auth', JSON.stringify({ name: u.name, at: lastActive })); ls('inv_count_last_user', u.name);
+  $('#lock').hidden = true;
+  V = { s:'home' }; history.replaceState(V, ''); render();
+  loadData(); flush();
+}
+['pointerdown', 'keydown'].forEach(ev => window.addEventListener(ev, () => { if(user){ lastActive = Date.now(); ls('es_auth', JSON.stringify({ name: user.name, at: lastActive })); } }, { passive: true }));
+setInterval(() => { if(user && Date.now() - lastActive > IDLE_MS && !(V.s === 'count' && C && C.items.length)) lock(); }, 30000);
+
+// ── démarrage ───────────────────────────────────────────
+(function start(){
+  history.replaceState(V, '');
+  const a = lsj('es_auth', null);
+  const u = a && Date.now() - a.at < IDLE_MS ? activeUsers().find(x => x.name === a.name) : null;
+  if(u){ user = { name: u.name, role: u.role, hash: u.hash }; lastActive = Date.now(); render(); loadData(); flush(); }
+  else { render(); lock(); }
+  refreshUsers().then(() => { if(!user) drawLock(''); });
+  if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
+</script>
+</body>
+</html>
