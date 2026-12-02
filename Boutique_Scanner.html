@@ -7140,8 +7140,11 @@ async function syncSettingsFromSheet(){
       if(globalData.settings.emailJs) emailConfig = {...emailConfig, ...globalData.settings.emailJs};
       saveState();
     }
-    if(Array.isArray(empData.employees) && empData.employees.length){
-      employees = empData.employees;
+    let sheetEmps = Array.isArray(empData.employees) ? empData.employees : null;
+    const pushed = await empSheetFlush();   // 2 Dec 2026: this till's employees go to the shared Sheet list
+    if(pushed) sheetEmps = pushed;
+    if(sheetEmps && sheetEmps.length){
+      employees = sheetEmps;
       saveState();
       renderEmpList();
     }
@@ -7178,6 +7181,7 @@ function addEmployee(){
   if(!pin||!/^\d{4}$/.test(pin)){err.textContent="PIN must be exactly 4 digits.";return;}
   if(employees.find(e=>e.name.toLowerCase()===name.toLowerCase())){err.textContent="Name already exists.";return;}
   employees.push({name,pin}); saveState();
+  empSheetQueue({ add: [{ name, pin }] });
   document.getElementById("emp-name").value="";
   document.getElementById("emp-pin").value="";
   err.textContent="";
@@ -7186,7 +7190,45 @@ function addEmployee(){
 function removeEmployee(i){
   if(!confirm("Remove "+employees[i].name+"?"))return;
   logActivity('Employé supprimé', employees[i].name);
+  empSheetQueue({ remove: [employees[i].name] });
   employees.splice(i,1); saveState(); renderEmpList();
+}
+// ── Employés partagés dans le Sheet (2 déc. 2026) ──────────────────────
+// Before: an employee added here lived on this till only. Now each change
+// (add / remove) also goes to the Sheet's « Employees » tab (POS RECEIVER
+// action syncEmployees, write key only), which both tills and Empire Staff
+// read. The first time a till syncs, it sends its whole list (names already
+// in the Sheet keep the Sheet's PIN). Offline changes wait in
+// bc_emps_pending and go at the next settings sync (every 15 min).
+function empSheetQueue(op){
+  let p; try { p = JSON.parse(localStorage.getItem('bc_emps_pending') || '{}'); } catch(e){ p = {}; }
+  p.add = (p.add || []); p.remove = (p.remove || []);
+  const k = n => String(n || '').trim().toLowerCase();
+  (op.add || []).forEach(e => { p.remove = p.remove.filter(n => k(n) !== k(e.name)); p.add = p.add.filter(x => k(x.name) !== k(e.name)).concat([e]); });
+  (op.remove || []).forEach(n => { p.add = p.add.filter(x => k(x.name) !== k(n)); if(!p.remove.some(r => k(r) === k(n))) p.remove.push(n); });
+  try { localStorage.setItem('bc_emps_pending', JSON.stringify(p)); } catch(e){}
+  empSheetFlush().then(list => { if(list && list.length){ employees = list; saveState(); renderEmpList(); } });
+}
+async function empSheetFlush(){
+  if(!syncUrl || !writeKey) return null;
+  let p; try { p = JSON.parse(localStorage.getItem('bc_emps_pending') || '{}'); } catch(e){ p = {}; }
+  const first = localStorage.getItem('bc_emps_shared') !== '1';
+  const add = (p.add || []).slice(), remove = (p.remove || []).slice();
+  if(!first && !add.length && !remove.length) return null;
+  try {
+    const body = { key: writeKey, action: 'syncEmployees', add, remove };
+    if(first) body.merge = employees.map(e => ({ name: e.name, pin: String(e.pin) }));
+    const res = await fetch(syncUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) });
+    const d = await res.json();
+    if(!d || !d.ok || !Array.isArray(d.employees)) return null;   // script not updated yet: try again later
+    localStorage.setItem('bc_emps_shared', '1');
+    // drop only what was just sent (a change made meanwhile stays pending)
+    let q; try { q = JSON.parse(localStorage.getItem('bc_emps_pending') || '{}'); } catch(e2){ q = {}; }
+    const sentA = new Set(add.map(e => JSON.stringify(e))), sentR = new Set(remove);
+    q.add = (q.add || []).filter(e => !sentA.has(JSON.stringify(e))); q.remove = (q.remove || []).filter(n => !sentR.has(n));
+    if(q.add.length || q.remove.length) localStorage.setItem('bc_emps_pending', JSON.stringify(q)); else localStorage.removeItem('bc_emps_pending');
+    return d.employees.map(e => ({ name: String(e.name), pin: String(e.pin) }));
+  } catch(e){ return null; }
 }
 function populateLoginSelect(){
   const sel=document.getElementById("login-select");
