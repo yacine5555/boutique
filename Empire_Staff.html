@@ -261,14 +261,19 @@ async function loadData(){
   try { const d = await api({ action:'getZonePhotos' }); if(d && d.success && d.images){ ZIMG = d.images; ls('s1981_zimg', JSON.stringify(ZIMG)); } } catch(e){}
   try { const d = await api({ action:'getMapLayouts' }); if(d && d.success && d.layouts){ ls('s1981_maps', JSON.stringify(d.layouts)); applySheetZones(d.layouts); } } catch(e){}
 }
+let USERS_ERR = '';
 async function refreshUsers(){
   if(!URL_ || !KEY) return;
+  USERS_ERR = '';
   try {
     let d = await api({ action:'getStaffUsers' });
     if(d && d.success && Array.isArray(d.users)){ USERS = d.users; ls('es_users', JSON.stringify(USERS)); return; }
+    const e1 = (d && d.error) || '';
     d = await api({ action:'getCounterUsers' });   // Code GS pas encore à jour : codes Stock1981 seulement
-    if(d && d.success && Array.isArray(d.users)) USERS = d.users.map(u => ({ name: u.name, role: u.role, hashes: [u.hash], active: u.active }));
-  } catch(e){}
+    if(d && d.success && Array.isArray(d.users)){ USERS = d.users.map(u => ({ name: u.name, role: u.role, hashes: [u.hash], active: u.active })); return; }
+    const e2 = (d && d.error) || e1 || 'réponse inattendue';
+    USERS_ERR = /Invalid key/i.test(e2) ? 'La clé enregistrée sur ce téléphone n’est plus la bonne.' : 'Le Sheet a répondu : ' + e2;
+  } catch(e){ USERS_ERR = 'Pas de réponse du Sheet : vérifiez le réseau ou le lien.'; }
 }
 function saveQueue(){ ls('es_queue', JSON.stringify(QUEUE)); ls('es_photo_ids', JSON.stringify(PHOTO_IDS)); }
 // Envoi : les photos d'abord (le comptage garde l'id Drive de chaque photo), puis les comptages.
@@ -657,8 +662,12 @@ function drawLock(msg){
   }
   const users = activeUsers();
   if(!users.length){
-    box.innerHTML = `<div class="logo">Empire <b>Staff</b></div><p>Aucun compte trouvé. Il faut du réseau la première fois.</p><button class="go" id="lretry" style="max-width:420px;margin:12px auto">Réessayer</button><div class="lockerr">${esc(msg)}</div>`;
-    $('#lretry').onclick = async () => { await refreshUsers(); drawLock(activeUsers().length ? '' : 'Toujours aucun code (réseau ?).'); };
+    box.innerHTML = `<div class="logo">Empire <b>Staff</b></div><p>Aucun compte trouvé. Il faut du réseau la première fois.</p>
+      ${USERS_ERR ? `<div class="lockerr">${esc(USERS_ERR)}</div>` : ''}<div class="lockerr">${esc(msg)}</div>
+      <button class="go" id="lretry" style="max-width:420px;margin:12px auto">Réessayer</button>
+      <button class="ghost" id="lreset" style="max-width:420px;margin:8px auto;background:rgba(255,255,255,.14);color:#fff">Changer le lien du Sheet et la clé</button>`;
+    $('#lretry').onclick = async () => { await refreshUsers(); drawLock(activeUsers().length ? '' : 'Toujours aucun compte.'); };
+    $('#lreset').onclick = () => { URL_ = ''; KEY = ''; drawLock(''); };
     return;
   }
   if(!pickName || !users.find(u => u.name === pickName)) pickName = (users.find(u => u.name === ls('es_last_user')) || users[0]).name;
