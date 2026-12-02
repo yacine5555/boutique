@@ -138,6 +138,9 @@ main{padding:14px 14px calc(110px + env(safe-area-inset-bottom));max-width:640px
 //  • Produit sans photo → « 📷 Prendre la photo » ; elle devient la photo du produit
 //    quand l'Admin garde le comptage.
 //  • Les codes Admin voient en plus « ✅ À valider ».
+//  • Comptes (2 déc. après-midi) : tous les employés de la caisse, avec leur PIN
+//    du Scanner, + les codes Stock1981. Chaque connexion (réussie ou code faux)
+//    est envoyée à l'onglet « Empire Staff — Connexions » (Code GS : staffSignIn).
 // ══════════════════════════════════════════════════════════════════
 const ZONES = {"Store 1":[{"c":"1A","g":"Étagère 1 (mur, entrée → table de solde)","k":"tour à arche","s":"1,1,1,1"},{"c":"1B","g":"Étagère 1 (mur, entrée → table de solde)","k":"","s":"4,4,4,4,4 T4"},{"c":"1C","g":"Étagère 1 (mur, entrée → table de solde)","k":"tour à arche","s":"1,1,1,1"},{"c":"1D","g":"Étagère 1 (mur, entrée → table de solde)","k":"","s":"3,3,3,3 T3"},{"c":"1E","g":"Étagère 1 (mur, entrée → table de solde)","k":"tour à arche","s":"1,1,1,1"},{"c":"1F","g":"Étagère 1 (mur, entrée → table de solde)","k":"","s":"3,5,5,3 T3"},{"c":"1G","g":"Étagère 1 (mur, entrée → table de solde)","k":"tour à arche","s":"1,1,1,1"},{"c":"1H","g":"Étagère 1 (mur, entrée → table de solde)","k":"nouveau meuble 1H (bout de l’étagère 1)","s":"3,3,3,2 T2"},{"c":"2A","g":"Ligne 2 (face à l’étagère 1)","k":"5 étagères + colonne de côté (6) + 1 tiroir","s":"1,1,1,1,1 C6 T1"},{"c":"2B","g":"Ligne 2 (face à l’étagère 1)","k":"5 étagères + colonne de côté (6) + 1 tiroir","s":"1,1,1,1,1 C6 T1"},{"c":"2C","g":"Ligne 2 (face à l’étagère 1)","k":"petit meuble (ancienne table de solde) — côté gauche G, côté droit D","s":"1,1,1 G5 D5"},{"c":"2D","g":"Ligne 2 (face à l’étagère 1)","k":"table de solde (ancien meuble 1H)","s":"1,1,1,1 T2","x":1},{"c":"3A","g":"Côté A","k":"","s":"3,3,3,3,3 T3"},{"c":"M1","g":"Côté A","k":"vitrine fermée","s":"1,1,1,1,1,1,1"},{"c":"M2","g":"Côté A","k":"vitrine fermée","s":"1,1,1,1,1,1"},{"c":"V1","g":"Côté A","k":"penderie — meilleures ventes","s":"1,1,1 T3"},{"c":"V2","g":"Côté A","k":"penderie — meilleures ventes","s":"1,1,1 T3"},{"c":"F1","g":"Côté B — gondoles","k":"Face avant (côté porte)","s":"1,1,1,1,1"},{"c":"F2","g":"Côté B — gondoles","k":"Face arrière","s":"1,1,1,1,1"},{"c":"F3a","g":"Côté B — gondoles","k":"Face avant (côté porte) — petite partie (pilier)","s":"1,1,1,1,1"},{"c":"F3b","g":"Côté B — gondoles","k":"Face avant (côté porte) — grande partie (pilier)","s":"1,1,1,1,1"},{"c":"F4a","g":"Côté B — gondoles","k":"Face arrière — petite partie (pilier)","s":"1,1,1,1,1"},{"c":"F4b","g":"Côté B — gondoles","k":"Face arrière — grande partie (pilier)","s":"1,1,1,1,1"},{"c":"F5","g":"Côté B — gondoles","k":"Face avant (côté porte)","s":"1,1,1,1,1"},{"c":"F6","g":"Côté B — gondoles","k":"Face arrière","s":"1,1,1,1,1"},{"c":"F7a","g":"Côté B — gondoles","k":"Face avant (côté porte) — petite partie (pilier)","s":"1,1,1,1,1"},{"c":"F7b","g":"Côté B — gondoles","k":"Face avant (côté porte) — grande partie (pilier)","s":"1,1,1,1,1"},{"c":"F8a","g":"Côté B — gondoles","k":"Face arrière — petite partie (pilier)","s":"1,1,1,1,1"},{"c":"F8b","g":"Côté B — gondoles","k":"Face arrière — grande partie (pilier)","s":"1,1,1,1,1"},{"c":"F9","g":"Côté B — gondoles","k":"Face avant (côté porte)","s":"1,1,1,1,1"},{"c":"F10","g":"Côté B — gondoles","k":"Face arrière","s":"1,1,1,1,1"},{"c":"F11a","g":"Côté B — gondoles","k":"Face avant (côté porte) — petite partie (pilier)","s":"1,1,1,1,1"},{"c":"F11b","g":"Côté B — gondoles","k":"Face avant (côté porte) — grande partie (pilier)","s":"1,1,1,1,1"},{"c":"F12a","g":"Côté B — gondoles","k":"Face arrière — petite partie (pilier)","s":"1,1,1,1,1"},{"c":"F12b","g":"Côté B — gondoles","k":"Face arrière — grande partie (pilier)","s":"1,1,1,1,1"},{"c":"F13","g":"Côté B — gondoles","k":"Face avant (côté porte)","s":"1,1,1,1,1"},{"c":"F14","g":"Côté B — gondoles","k":"Face arrière","s":"1,1,1,1,1"},{"c":"1O","g":"Côté B — bouts de gondole (face aux S)","k":"","s":"1,1,1,1,1,1,1"},{"c":"2O","g":"Côté B — bouts de gondole (face aux S)","k":"","s":"1,1,1,1,1,1,1"},{"c":"3O","g":"Côté B — bouts de gondole (face aux S)","k":"","s":"1,1,1,1,1,1,1"},{"c":"4O","g":"Côté B — bouts de gondole (face aux S)","k":"","s":"1,1,1,1,1,1,1"},{"c":"5O","g":"Côté B — bouts de gondole (face aux S)","k":"","s":"1,1,1,1,1,1,1"},{"c":"6O","g":"Côté B — bouts de gondole (face aux S)","k":"","s":"1,1,1,1,1,1,1"},{"c":"7O","g":"Côté B — bouts de gondole (face aux S)","k":"","s":"1,1,1,1,1,1,1"},{"c":"1S","g":"Mur du fond","k":"","s":"1,1,1,1,1"},{"c":"2S","g":"Mur du fond","k":"","s":"1,1,1,1,1"},{"c":"3S","g":"Mur du fond","k":"","s":"1,1,1,1,1"},{"c":"Rice","g":"Fenêtre / sol","k":"sacs de riz","s":""},{"c":"PT","g":"Fenêtre / sol","k":"table de présentation","s":""},{"c":"GLV","g":"Fenêtre / sol","k":"glacières et ventilateurs","s":""}],"Store 2":[{"c":"A1","g":"Cosmétiques — niches roses (A1–A4)","k":"niche rose — compléments alimentaires, Vital Proteins (dessus)","s":"1,1,1,1,1 T1"},{"c":"A2","g":"Cosmétiques — niches roses (A1–A4)","k":"niche rose — lotions, CeraVe, savons Dove","s":"1,1,1,1,1 T1"},{"c":"A3","g":"Cosmétiques — niches roses (A1–A4)","k":"niche rose — huiles, lotions, soins visage","s":"1,1,1,1,1 T1"},{"c":"A4","g":"Cosmétiques — niches roses (A1–A4)","k":"niche rose — huiles et soins cheveux, colorations, brosses à dents","s":"1,1,1,1 T1"},{"c":"A5","g":"Cosmétiques — niches blanches (A5–A8)","k":"niche blanche — déodorants, Jergens, Cetaphil","s":"1,1,1,1,1 T1"},{"c":"A6","g":"Cosmétiques — niches blanches (A5–A8)","k":"niche blanche — lotions Kirkland, Olay, Jergens, déodorants","s":"1,1,1,1,1 T1"},{"c":"A7","g":"Cosmétiques — niches blanches (A5–A8)","k":"niche blanche — Olay, Dove, Dr Teal's, Vaseline","s":"1,1,1,1,1 T1"},{"c":"A8","g":"Cosmétiques — niches blanches (A5–A8)","k":"niche blanche — gels douche Dove, savons liquides ; sèche-cheveux en haut","s":"1,1,1,1,1 T1"},{"c":"C1","g":"Cosmétiques — meubles roses","k":"meuble rose — Olay, SVR, sérums, rétinol, masques visage","s":"1,1,1,1"},{"c":"C1-2","g":"Cosmétiques — meubles roses","k":"meuble rose — Bath & Body Works, Mixa, beurres corporels","s":"1,1,1,1"},{"c":"D1","g":"Cosmétiques — vitrines","k":"vitrine étroite — parfums","s":"1,1,1,1,1,1,1"},{"c":"D2","g":"Cosmétiques — vitrines","k":"vitrine double — sacs à main (sépare les 2 côtés) — case 1 = porte gauche, 2 = porte droite","s":"2,2,2,2,2,2"},{"c":"P1","g":"Cosmétiques — vitrines","k":"petite vitrine 1 porte — parfums, coffrets","s":"1,1,1,1,1,1"},{"c":"B1","g":"Alimentation — gondoles métal","k":"gondole métal — snacks, riz ; friteuses dessus","s":"1,1,1,1,1,1,1"},{"c":"B2","g":"Alimentation — gondoles métal","k":"gondole métal — snacks (presque vide)","s":"1,1,1,1,1,1,1"},{"c":"B3","g":"Alimentation — gondoles métal","k":"gondole métal — vide pour l'instant","s":"1,1,1,1,1,1,1"},{"c":"B4","g":"Alimentation — gondoles métal","k":"gondole bout — vide pour l'instant","s":"1,1,1,1,1,1,1"},{"c":"B5","g":"Alimentation — gondoles métal","k":"gondole métal bout — épices, bouillons, huiles","s":"1,1,1,1,1,1,1"},{"c":"B6","g":"Alimentation — gondoles métal","k":"gondole métal — épices, Nescafé, sauces, Mazola","s":"1,1,1,1,1,1,1"},{"c":"B7","g":"Alimentation — gondoles métal","k":"gondole métal — Swiss Miss, Nescafé, Folgers, ginger","s":"1,1,1,1,1,1,1"},{"c":"B8","g":"Alimentation — gondoles métal","k":"gondole métal — Swiss Miss, Splenda, Welch's","s":"1,1,1,1,1,1,1"},{"c":"B9","g":"Alimentation — gondoles métal","k":"gondole métal bout — Ziploc, Jif, Tang, Capri-Sun","s":"1,1,1,1,1,1,1"},{"c":"B10","g":"Alimentation — gondoles métal","k":"gondole métal — ménage : Clorox, Pine-Sol, Fabuloso, Tide","s":"1,1,1,1,1,1"},{"c":"B11","g":"Alimentation — gondoles métal","k":"gondole métal — vide ; papier toilette Charmin dessus","s":"1,1,1,1,1,1,1"},{"c":"H1","g":"Alimentation — niches hautes","k":"niche haute — friteuses (cartons)","s":""},{"c":"H2","g":"Alimentation — niches hautes","k":"niche haute — sacs à dos","s":""},{"c":"H3","g":"Alimentation — niches hautes","k":"niche haute — sacs à dos, plateaux alu","s":""},{"c":"m1","g":"Points fixes","k":"lingerie sur cintres","s":""},{"c":"Fridge","g":"Points fixes","k":"frigo à boissons","s":""},{"c":"Cashier","g":"Points fixes","k":"caisse — articles devant","s":""},{"c":"Glaciere","g":"Points fixes","k":"grand présentoir de glacières","s":""},{"c":"Rice","g":"Points fixes","k":"charges lourdes : riz, cuiseurs, seaux de lessive","s":""}],"Warehouse":[{"c":"Entrepôt","g":"Entrepôt","k":"zone unique pour l’instant","s":""}]};
 const ZONES_BUILTIN = JSON.parse(JSON.stringify(ZONES));
@@ -155,7 +158,8 @@ function lsj(k, d){ try { const v = localStorage.getItem(k); return v ? JSON.par
 function rid(p){ return p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
 let URL_ = ls('inv_count_sync_url') || '', KEY = ls('inv_count_write_key') || '';
-let USERS = lsj('inv_count_users', []);
+// Comptes : employés de la caisse (même PIN) + codes Stock1981 — liste propre à Empire Staff (getStaffUsers).
+let USERS = lsj('es_users', null) || lsj('inv_count_users', []).map(u => ({ name: u.name, role: u.role, hashes: [u.hash], active: u.active }));
 let user = null, pin = '', pickName = null, lastActive = Date.now();
 let DATA = lsj('es_cache', null);            // { names, aliases, images, recount, generatedAt } — pas de quantités, pas de prix
 let ZIMG = lsj('s1981_zimg', {});            // photos de zones prises dans Stock1981 (même site)
@@ -259,7 +263,12 @@ async function loadData(){
 }
 async function refreshUsers(){
   if(!URL_ || !KEY) return;
-  try { const d = await api({ action:'getCounterUsers' }); if(d && d.success && Array.isArray(d.users)){ USERS = d.users; ls('inv_count_users', JSON.stringify(USERS)); } } catch(e){}
+  try {
+    let d = await api({ action:'getStaffUsers' });
+    if(d && d.success && Array.isArray(d.users)){ USERS = d.users; ls('es_users', JSON.stringify(USERS)); return; }
+    d = await api({ action:'getCounterUsers' });   // Code GS pas encore à jour : codes Stock1981 seulement
+    if(d && d.success && Array.isArray(d.users)) USERS = d.users.map(u => ({ name: u.name, role: u.role, hashes: [u.hash], active: u.active }));
+  } catch(e){}
 }
 function saveQueue(){ ls('es_queue', JSON.stringify(QUEUE)); ls('es_photo_ids', JSON.stringify(PHOTO_IDS)); }
 // Envoi : les photos d'abord (le comptage garde l'id Drive de chaque photo), puis les comptages.
@@ -269,7 +278,11 @@ async function flush(){
   let net = false;
   for(const o of QUEUE.slice()){
     try {
-      if(o.kind === 'photo'){
+      if(o.kind === 'signin'){
+        const d = await post({ action:'staffSignIn', by: o.by, userHash: o.hash || '', ok: o.ok, at: o.at, device: o.device });
+        if(d && (d.success || d.error)) QUEUE = QUEUE.filter(x => x !== o);
+        else break;
+      } else if(o.kind === 'photo'){
         const d = await post({ action:'staffPhoto', by: o.by, userHash: o.hash, barcode: o.barcode, name: o.name, dataUrl: o.dataUrl });
         if(d && d.success){ PHOTO_IDS[o.lid] = d.id; QUEUE = QUEUE.filter(x => x !== o); }
         else if(d && d.error){ toast('Photo refusée : ' + d.error); QUEUE = QUEUE.filter(x => x !== o); }
@@ -624,7 +637,9 @@ async function hashCode(name, code){
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('b1981|' + String(name).trim().toLowerCase() + '|' + code));
   return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
 }
-function activeUsers(){ return USERS.filter(u => u.active !== false && u.role !== 'Formation'); }
+function activeUsers(){ return USERS.filter(u => u.active !== false && u.role !== 'Formation' && Array.isArray(u.hashes)); }
+function deviceLabel(){ const a = navigator.userAgent; return (/iPhone|iPad/.test(a) ? 'iPhone' : /Android/.test(a) ? 'Android' : /Mac/.test(a) ? 'Mac' : /Windows/.test(a) ? 'PC' : 'Autre') + (window.matchMedia && matchMedia('(display-mode: standalone)').matches ? ' · app' : ' · navigateur'); }
+function logSignIn(name, ok, hash){ QUEUE.push({ kind:'signin', by: name, hash: ok ? hash : '', ok, at: new Date().toISOString(), device: deviceLabel() }); saveQueue(); if(online) flush(); }
 function lock(){ user = null; pin = ''; ls('es_auth', null); closeSheet(); $('#lock').hidden = false; drawLock(''); }
 function drawLock(msg){
   const box = $('#lockbox');
@@ -642,11 +657,11 @@ function drawLock(msg){
   }
   const users = activeUsers();
   if(!users.length){
-    box.innerHTML = `<div class="logo">Empire <b>Staff</b></div><p>Aucun code trouvé. Demandez à Yacine de créer votre code.</p><button class="go" id="lretry" style="max-width:420px;margin:12px auto">Réessayer</button><div class="lockerr">${esc(msg)}</div>`;
+    box.innerHTML = `<div class="logo">Empire <b>Staff</b></div><p>Aucun compte trouvé. Il faut du réseau la première fois.</p><button class="go" id="lretry" style="max-width:420px;margin:12px auto">Réessayer</button><div class="lockerr">${esc(msg)}</div>`;
     $('#lretry').onclick = async () => { await refreshUsers(); drawLock(activeUsers().length ? '' : 'Toujours aucun code (réseau ?).'); };
     return;
   }
-  if(!pickName || !users.find(u => u.name === pickName)) pickName = (users.find(u => u.name === ls('inv_count_last_user')) || users[0]).name;
+  if(!pickName || !users.find(u => u.name === pickName)) pickName = (users.find(u => u.name === ls('es_last_user')) || users[0]).name;
   box.innerHTML = `<div class="logo">Empire <b>Staff</b></div><p style="font-size:19px">Qui êtes-vous ?</p>
     <div class="users">${users.map(u => `<button data-u="${esc(u.name)}" aria-pressed="${u.name === pickName}">${esc(u.name)}</button>`).join('')}</div>
     <p>Votre code</p><div class="dots">${[0,1,2,3].map(i => `<i class="${i < pin.length ? 'f' : ''}"></i>`).join('')}</div>
@@ -662,18 +677,19 @@ async function key(k){
   if(pin.length < 4) return;
   const u = activeUsers().find(x => x.name === pickName);
   const h = await hashCode(pickName, pin); pin = '';
-  if(!u || u.hash !== h) return drawLock('Code incorrect.');
-  signIn(u);
+  if(!u || u.hashes.indexOf(h) === -1){ logSignIn(pickName, false); return drawLock('Code incorrect.'); }
+  logSignIn(u.name, true, h);
+  signIn(u, h);
 }
 document.addEventListener('keydown', e => { if($('#lock').hidden) return; if(/^[0-9]$/.test(e.key)) key(e.key); else if(e.key === 'Backspace') key('⌫'); });
-function signIn(u){
-  user = { name: u.name, role: u.role, hash: u.hash }; lastActive = Date.now();
-  ls('es_auth', JSON.stringify({ name: u.name, at: lastActive })); ls('inv_count_last_user', u.name);
+function signIn(u, h){
+  user = { name: u.name, role: u.role, hash: h }; lastActive = Date.now();
+  ls('es_auth', JSON.stringify({ name: u.name, at: lastActive, h })); ls('es_last_user', u.name);
   $('#lock').hidden = true;
   V = { s:'home' }; history.replaceState(V, ''); render();
   loadData(); flush();
 }
-['pointerdown', 'keydown'].forEach(ev => window.addEventListener(ev, () => { if(user){ lastActive = Date.now(); ls('es_auth', JSON.stringify({ name: user.name, at: lastActive })); } }, { passive: true }));
+['pointerdown', 'keydown'].forEach(ev => window.addEventListener(ev, () => { if(user){ lastActive = Date.now(); ls('es_auth', JSON.stringify({ name: user.name, at: lastActive, h: user.hash })); } }, { passive: true }));
 setInterval(() => { if(user && Date.now() - lastActive > IDLE_MS && !(V.s === 'count' && C && C.items.length)) lock(); }, 30000);
 
 // ── démarrage ───────────────────────────────────────────
@@ -681,7 +697,7 @@ setInterval(() => { if(user && Date.now() - lastActive > IDLE_MS && !(V.s === 'c
   history.replaceState(V, '');
   const a = lsj('es_auth', null);
   const u = a && Date.now() - a.at < IDLE_MS ? activeUsers().find(x => x.name === a.name) : null;
-  if(u){ user = { name: u.name, role: u.role, hash: u.hash }; lastActive = Date.now(); render(); loadData(); flush(); }
+  if(u && a.h && u.hashes.indexOf(a.h) !== -1){ user = { name: u.name, role: u.role, hash: a.h }; lastActive = Date.now(); render(); loadData(); flush(); }
   else { render(); lock(); }
   refreshUsers().then(() => { if(!user) drawLock(''); });
   if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
