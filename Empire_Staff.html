@@ -138,6 +138,8 @@ main{padding:14px 14px calc(110px + env(safe-area-inset-bottom));max-width:640px
 //  • Produit sans photo → « 📷 Prendre la photo » ; elle devient la photo du produit
 //    quand l'Admin garde le comptage.
 //  • Les codes Admin voient en plus « ✅ À valider ».
+//  • Produit inconnu (code sans nom) : photo obligatoire au scan, puis compté.
+//    Code-barres + photo → « 🆕 Produits inconnus » (Admin : Nom, Prix, Coût).
 //  • Comptes (2 déc. après-midi) : tous les employés de la caisse, avec leur PIN
 //    du Scanner, + les codes Stock1981. Chaque connexion (réussie ou code faux)
 //    est envoyée à l'onglet « Empire Staff — Connexions » (Code GS : staffSignIn).
@@ -329,6 +331,7 @@ function render(){
   else if(V.s === 'pick'){ t.innerHTML = '📦 Compter<small>Quelle étagère ?</small>'; m.innerHTML = pickHTML(); bindPick(); }
   else if(V.s === 'count'){ t.innerHTML = C ? esc(C.zone) + ' · ' + esc(spotLabel(C.loc, C.zone, C.spot)) + '<small>' + esc(locName(C.loc)) + '</small>' : 'Compter'; m.innerHTML = countHTML(); bindCount(); }
   else if(V.s === 'valider'){ t.innerHTML = '✅ À valider<small>Comptages du personnel</small>'; m.innerHTML = valHTML(); bindVal(); }
+  else if(V.s === 'inconnus'){ t.innerHTML = '🆕 Produits inconnus<small>Scannés par le personnel</small>'; m.innerHTML = unkHTML(); bindUnk(); }
 }
 function isAdmin(){ return user && user.role === 'Admin'; }
 function homeHTML(){
@@ -340,7 +343,10 @@ function homeHTML(){
   if(rc.length){
     h += `<div class="sect">↻ À recompter</div><div class="grid">` + rc.map(r => `<button class="todo" data-rc="${esc(r.join('|'))}">${esc(r[1])}<small>${esc(locName(r[0]))} · ${esc(spotLabel(r[0], r[1], r[2]))}</small></button>`).join('') + `</div>`;
   }
-  if(isAdmin()) h += `<div class="sect">Admin</div><button class="big alt" data-act="valider"><span>✅</span><div>À valider<small>Garder un comptage ou faire recompter</small></div></button>`;
+  if(isAdmin()){
+    h += `<div class="sect">Admin</div><button class="big alt" data-act="valider"><span>✅</span><div>À valider<small>Garder un comptage ou faire recompter</small></div></button>`;
+    h += `<button class="big alt" data-act="inconnus"><span>🆕</span><div>Produits inconnus${UNK.items ? ' (' + UNK.items.length + ')' : ''}<small>Photo + code-barres : donner nom, prix, coût</small></div></button>`;
+  }
   const w = waitingCounts();
   if(w) h += `<div class="notice ${online ? 'ok' : 'warn'}">${w} comptage(s) sur ce téléphone, pas encore envoyé(s).${online ? ' Envoi en cours…' : ''}</div>`;
   return h;
@@ -349,6 +355,8 @@ function bindHome(){
   const r = document.querySelector('[data-act="resume"]'); if(r) r.onclick = () => go({ s:'count' });
   document.querySelector('[data-act="count"]').onclick = () => { if(C && C.items.length) return askDrop(() => go({ s:'pick' })); C = null; saveDraft(); go({ s:'pick' }); };
   const v = document.querySelector('[data-act="valider"]'); if(v) v.onclick = () => { go({ s:'valider' }); loadVal(); };
+  const un = document.querySelector('[data-act="inconnus"]'); if(un) un.onclick = () => { go({ s:'inconnus' }); loadUnk(); };
+  if(isAdmin() && online && Date.now() - UNK.at > 60000) loadUnk();
   document.querySelectorAll('[data-rc]').forEach(b => b.onclick = () => { const [loc, zone, spot] = b.dataset.rc.split('|'); startShelf({ loc, zone, spot }); });
   if(QUEUE.length && online) flush();
 }
@@ -453,6 +461,7 @@ function addScan(raw){
 function addCode(code, nm){
   const k = bkey(code);
   const i = C.items.findIndex(it => bkey(it.barcode) === k);
+  if(i < 0 && !nameOf(code) && !nm) return unknownAsk(code);
   if(i >= 0){ const it = C.items.splice(i, 1)[0]; it.count++; C.items.unshift(it); }
   else C.items.unshift({ barcode: code, name: nameOf(code) || nm || '', count: 1 });
   C.flash = true; beep(true); saveDraft(); render();
@@ -481,8 +490,34 @@ function finishShelf(){
   });
 }
 // 📷 Photo d'un produit sans photo : réduite à 640 px, gardée sur le téléphone, envoyée avec le comptage.
+// Produit inconnu : rien n'est compté tant que la photo n'est pas prise.
+function unknownAsk(code){
+  if($('#camw')) closeCamera();
+  beep(false);
+  const ask = () => openSheet(`<h3>📷 Produit inconnu</h3><div class="sub">Ce code n’est pas dans le système : <b>${esc(code)}</b></div>
+    <div class="card" style="margin-top:10px;font-size:18px;font-weight:700">Prenez une photo du produit, de face, avec le nom bien visible.</div>
+    <button class="go" id="u1" style="font-size:22px;padding:22px">📷 Prendre la photo</button><button class="ghost" id="u0">Annuler</button>`, () => {
+      $('#u1').onclick = () => capturePhoto(code, '', lid => {
+        if(!C) return;
+        const k = bkey(code), j = C.items.findIndex(it => bkey(it.barcode) === k);
+        if(j >= 0){ const it = C.items.splice(j, 1)[0]; it.count++; if(!it.photo) it.photo = lid; C.items.unshift(it); }
+        else C.items.unshift({ barcode: code, name: '', count: 1, photo: lid });
+        closeSheet(); C.flash = true; beep(true); saveDraft(); render(); toast('📷 Photo gardée. Article compté.');
+      });
+      $('#u0').onclick = () => { closeSheet(); toast('Pas compté. Rescannez-le pour prendre la photo.'); };
+    }, true);
+  ask();
+}
 function takePhoto(i){
   const it = C && C.items[i]; if(!it) return;
+  capturePhoto(it.barcode, it.name, lid => {
+    const cur = C && C.items.find(x => x.barcode === it.barcode); if(!cur) return;
+    if(cur.photo) QUEUE = QUEUE.filter(o => !(o.kind === 'photo' && o.lid === cur.photo));
+    cur.photo = lid; saveQueue(); saveDraft(); render(); toast('📷 Photo gardée');
+  });
+}
+// Photo réduite à 640 px, mise en file d'envoi ; cb(idLocal) une fois prête.
+function capturePhoto(barcode, name, cb){
   const inp = $('#photoin'); inp.value = '';
   inp.onchange = () => {
     const f = inp.files && inp.files[0]; if(!f) return;
@@ -492,11 +527,8 @@ function takePhoto(i){
       cv.width = Math.round(img.width * s); cv.height = Math.round(img.height * s);
       cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url);
       const dataUrl = cv.toDataURL('image/jpeg', 0.72), lid = rid('p');
-      const cur = C && C.items.find(x => x.barcode === it.barcode); if(!cur) return;
-      if(cur.photo) QUEUE = QUEUE.filter(o => !(o.kind === 'photo' && o.lid === cur.photo));
-      cur.photo = lid;
-      QUEUE.push({ kind:'photo', lid, barcode: cur.barcode, name: cur.name, dataUrl, by: user.name, hash: user.hash });
-      saveQueue(); saveDraft(); render(); toast('📷 Photo gardée');
+      QUEUE.push({ kind:'photo', lid, barcode, name: name || '', dataUrl, by: user.name, hash: user.hash });
+      saveQueue(); cb(lid);
     };
     img.onerror = () => toast('Photo illisible. Réessayez.');
     img.src = url;
@@ -580,6 +612,67 @@ async function decide(gi, decision, keepId, btn){
   } catch(e){ toast(/fetch|Network|Load failed/i.test(e.message) ? 'Pas de réseau. Réessayez.' : e.message); btn.disabled = false; render(); }
 }
 
+// ── 🆕 Produits inconnus (codes Admin) ──────────────────
+let UNK = { at: 0, items: null, busy: false, err: '' };
+async function loadUnk(){
+  if(!user || !isAdmin() || UNK.busy) return;
+  UNK.busy = true; UNK.err = ''; UNK.at = Date.now(); if(V.s === 'inconnus') render();
+  try {
+    const d = await post({ action:'staffUnknownList', by: user.name, userHash: user.hash });
+    if(!d || !d.success) throw new Error((d && d.error) || 'Réponse invalide');
+    UNK.items = d.items || [];
+  } catch(e){ UNK.err = /fetch|Network|Load failed/i.test(e.message) ? 'Pas de réseau.' : (/Missing name|Unknown action/i.test(e.message) ? 'Le Sheet n’est pas encore à jour : collez « LATEST - Code GS » et faites Nouvelle version.' : e.message); }
+  UNK.busy = false; if(V.s === 'inconnus' || V.s === 'home') render();
+}
+function unkHTML(){
+  if(!isAdmin()) return '<p class="sub">Réservé aux codes Admin.</p>';
+  let h = `<button class="ghost" data-act="ure" style="margin:0 0 12px">↻ Rafraîchir</button>`;
+  if(UNK.busy) h += `<div class="notice ok">Chargement…</div>`;
+  if(UNK.err) h += `<div class="notice bad">${esc(UNK.err)}</div>`;
+  if(UNK.items && !UNK.items.length) h += `<p class="sub" style="text-align:center;margin:30px 0">Aucun produit inconnu. 👍</p>`;
+  (UNK.items || []).forEach((it, i) => {
+    const when = (() => { const d = new Date(it.at); return isNaN(d) ? '' : d.toLocaleString('fr-FR', { weekday:'short', day:'numeric', hour:'2-digit', minute:'2-digit' }); })();
+    h += `<div class="card" data-u="${i}">
+      ${it.photo ? `<img src="${esc(driveThumb(it.photo).replace('sz=w600', 'sz=w900'))}" alt="" style="width:100%;max-height:340px;object-fit:contain;background:#fff;border-radius:12px">` : `<div class="notice warn">Pas de photo</div>`}
+      <div style="font-size:22px;font-weight:900;margin-top:8px;letter-spacing:.03em">${esc(it.barcode)}</div>
+      <div class="sub">${esc(locName(it.location))} · ${esc(it.zone)} · ${esc(spotLabel(it.location, it.zone, it.spot))} — ${esc(it.by)}, ${esc(when)}</div>
+      ${it.knownAs ? `<div class="notice ok" style="margin-top:8px">Déjà nommé entre-temps : ${esc(it.knownAs)}</div>` : ''}
+      <label class="sub" style="display:block;margin-top:10px">Nom</label>
+      <input class="uf" data-f="name" value="${esc(it.knownAs || '')}" placeholder="Marque – Produit – Taille" style="width:100%;padding:13px;border-radius:12px;border:2px solid var(--line);background:var(--surface);color:var(--ink);font-size:17px">
+      <label class="sub" style="display:block;margin-top:8px">Prix de vente (F)</label>
+      <input class="uf" data-f="price" inputmode="numeric" placeholder="ex. 5000" style="width:100%;padding:13px;border-radius:12px;border:2px solid var(--line);background:var(--surface);color:var(--ink);font-size:17px">
+      <label class="sub" style="display:block;margin-top:8px">Coût d’achat (facultatif) — touchez F / $ pour changer</label>
+      <div style="display:flex;gap:6px"><input class="uf" data-f="cost" inputmode="decimal" placeholder="—" style="flex:1;min-width:0;padding:13px;border-radius:12px;border:2px solid var(--line);background:var(--surface);color:var(--ink);font-size:17px"><button class="ghost" data-cur="CFA" style="width:64px;flex:none;margin:0;padding:0;font-size:18px">F</button></div>
+      <div class="vbtns"><button class="go ok" data-usave="${i}">Enregistrer</button><button class="ghost" data-uign="${i}">Ignorer</button></div></div>`;
+  });
+  return h;
+}
+function bindUnk(){
+  const r = document.querySelector('[data-act="ure"]'); if(r) r.onclick = loadUnk;
+  document.querySelectorAll('[data-cur]').forEach(b => b.onclick = () => { b.dataset.cur = b.dataset.cur === 'CFA' ? 'USD' : 'CFA'; b.textContent = b.dataset.cur === 'CFA' ? 'F' : '$'; });
+  document.querySelectorAll('[data-usave]').forEach(b => b.onclick = () => unkSave(+b.dataset.usave, 'save', b));
+  document.querySelectorAll('[data-uign]').forEach(b => b.onclick = () => unkSave(+b.dataset.uign, 'ignore', b));
+}
+async function unkSave(i, decision, btn){
+  const it = UNK.items && UNK.items[i]; if(!it) return;
+  const card = document.querySelector(`[data-u="${i}"]`);
+  const f = n => card.querySelector(`[data-f="${n}"]`).value.trim();
+  const body = { action:'staffUnknownSave', by: user.name, userHash: user.hash, id: it.id, decision };
+  if(decision === 'save'){
+    body.name = f('name'); body.price = f('price').replace(/\s/g, ''); body.cost = f('cost'); body.currency = card.querySelector('[data-cur]').dataset.cur;
+    if(!body.name){ toast('Tapez le nom.'); return; }
+    if(!(Number(body.price) > 0)){ toast('Tapez le prix de vente.'); return; }
+  }
+  btn.disabled = true; btn.textContent = '…';
+  try {
+    const d = await post(body);
+    if(!d || !d.success) throw new Error((d && d.error) || 'Échec');
+    toast(decision === 'save' ? '✔ ' + (d.name || 'Produit') + ' ajouté' + (d.note || '') : 'Ignoré');
+    if(decision === 'save' && DATA && DATA.names){ DATA.names[bkey(it.barcode)] = d.name || body.name; ls('es_cache', JSON.stringify(DATA)); }
+    UNK.items.splice(i, 1); render();
+  } catch(e){ toast(/fetch|Network|Load failed/i.test(e.message) ? 'Pas de réseau. Réessayez.' : e.message); btn.disabled = false; btn.textContent = decision === 'save' ? 'Enregistrer' : 'Ignorer'; }
+}
+
 // ── appareil photo (BarcodeDetector, sinon ZXing) ───────
 let camStream = null, camTimer = null, zxReader = null;
 async function openCamera(onCode, once){
@@ -628,11 +721,11 @@ function beep(ok){
 }
 let toastT;
 function toast(msg){ const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 3200); }
-function openSheet(html, bind){
+function openSheet(html, bind, modal){
   closeSheet();
   const bg = document.createElement('div'); bg.className = 'sheetbg';
   bg.innerHTML = `<div class="sheet" role="dialog" aria-modal="true">${html}</div>`;
-  bg.onclick = e => { if(e.target === bg) closeSheet(); };
+  bg.onclick = e => { if(e.target === bg && !modal) closeSheet(); };
   document.body.appendChild(bg); if(bind) bind();
 }
 function closeSheet(){ document.querySelectorAll('.sheetbg').forEach(b => b.remove()); }
