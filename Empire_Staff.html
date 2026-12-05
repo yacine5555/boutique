@@ -112,6 +112,11 @@ main{padding:14px 14px calc(110px + env(safe-area-inset-bottom));max-width:640px
 .badge.warn{background:var(--warn-soft);color:var(--warn)}
 .badge.wait{background:var(--sunk);color:var(--muted)}
 .vbtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.vtab tr.tot td{font-weight:800;border-top:2px solid var(--line);border-bottom:0}
+.vtab td.tk{width:34px}.vtab input[type=checkbox]{width:24px;height:24px;accent-color:var(--warn)}
+.vtab tr.ticked td{background:var(--warn-soft)}
+.grid button.late{border-color:var(--bad);background:var(--bad-soft);color:var(--bad)}
+.chk-list .row{opacity:1}
 .vbtns button{flex:1 1 40%;margin:0;padding:13px;font-size:16px}
 .mini{width:34px;height:34px;object-fit:contain;border-radius:6px;vertical-align:middle;background:#fff;margin-right:6px}
 @media (prefers-color-scheme:dark){:root{--bg:#150b11;--surface:#21131b;--sunk:#1a0f16;--ink:#f7ecf2;--muted:#b39aa8;--line:#3a2530;--brand:#e0428a;--brand-soft:#4a1a32;--ok-soft:#173a29;--warn-soft:#432a10;--bad-soft:#45191c;--ok:#5fd39a;--warn:#f3a65a;--bad:#ff7d84}}
@@ -256,7 +261,7 @@ async function loadData(){
   try {
     const d = await api({ action:'getStaffData' });
     if(!d || !d.success) throw new Error((d && d.error) || 'Réponse invalide');
-    DATA = { names: d.names || {}, aliases: d.aliases || {}, images: d.images || {}, recount: d.recount || [], generatedAt: d.generatedAt };
+    DATA = { names: d.names || {}, aliases: d.aliases || {}, images: d.images || {}, recount: d.recount || [], checks: d.checks || [], checksOk: Array.isArray(d.checks), generatedAt: d.generatedAt };
     ls('es_cache', JSON.stringify(DATA)); online = true;
   } catch(e){ if(!/Failed to fetch|NetworkError|Load failed/i.test(e.message || '')) toast('Le Sheet ne répond pas comme prévu : collez « LATEST - Code GS » et redéployez.'); online = false; }
   render();
@@ -343,6 +348,11 @@ function homeHTML(){
   let h = '';
   if(!online) h += `<div class="notice warn">Pas de réseau : vous pouvez compter quand même. Tout part dès que le réseau revient.</div>`;
   if(C && (C.items.length || C.spot)) h += `<button class="big okc" data-act="resume"><span>⏯</span><div>Reprendre ${esc(C.zone)}<small>${esc(spotLabel(C.loc, C.zone, C.spot))} · ${C.items.length} produit(s) déjà scanné(s)</small></div></button>`;
+  // 5 déc. : produits à vérifier (choisis par l'Admin) — en premier, en rouge après le lendemain.
+  const ck = myChecks();
+  if(ck.length){
+    h += `<div class="sect">🔍 À vérifier d’abord</div><div class="grid">` + ck.map(c => `<button class="todo ${checkLate(c) ? 'late' : ''}" data-ck="${esc(c.id)}">${esc(c.zone)} · ${c.products.length} produit(s)<small>${esc(locName(c.location))} · ${esc(spotLabel(c.location, c.zone, c.spot))}${checkLate(c) ? ' · en retard' : ''}</small></button>`).join('') + `</div>`;
+  }
   h += `<button class="big" data-act="count"><span>📦</span><div>Compter<small>Une étagère à la fois</small></div></button>`;
   const rc = (DATA && DATA.recount) || [];
   if(rc.length){
@@ -363,8 +373,11 @@ function bindHome(){
   const un = document.querySelector('[data-act="inconnus"]'); if(un) un.onclick = () => { go({ s:'inconnus' }); loadUnk(); };
   if(isAdmin() && online && Date.now() - UNK.at > 60000) loadUnk();
   document.querySelectorAll('[data-rc]').forEach(b => b.onclick = () => { const [loc, zone, spot] = b.dataset.rc.split('|'); startShelf({ loc, zone, spot }); });
+  document.querySelectorAll('[data-ck]').forEach(b => b.onclick = () => { const c = myChecks().find(x => x.id === b.dataset.ck); if(c) startShelf({ loc: c.location, zone: c.zone, spot: c.spot, check: c.id, products: c.products }); });
   if(QUEUE.length && online) flush();
 }
+function myChecks(){ return ((DATA && DATA.checks) || []).filter(c => !user || (c.countedBy || []).indexOf(user.name) === -1); }
+function checkLate(c){ const d = new Date(c.created); if(isNaN(d)) return false; const due = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 2); return Date.now() >= due.getTime(); }
 function askDrop(then){
   openSheet(`<h3>Un comptage n’est pas fini</h3><div class="sub">${esc(C.zone)} · ${esc(spotLabel(C.loc, C.zone, C.spot))} · ${C.items.length} produit(s)</div>
     <button class="go ok" id="d1">Le reprendre</button><button class="ghost" id="d2" style="color:var(--bad)">L’effacer et compter autre chose</button>`, () => {
@@ -410,8 +423,9 @@ function bindPick(){
   setTimeout(() => inp.focus({ preventScroll: true }), 50);
 }
 function startShelf(sh){
-  if(C && C.items.length && !(C.loc === sh.loc && C.spot === sh.spot)) return askDrop(() => startShelf(sh));
-  if(!C || C.loc !== sh.loc || C.spot !== sh.spot) C = { loc: sh.loc, zone: sh.zone, spot: sh.spot, items: [], startedAt: new Date().toISOString() };
+  const same = C && C.loc === sh.loc && C.spot === sh.spot && (C.check || '') === (sh.check || '');
+  if(C && C.items.length && !same) return askDrop(() => startShelf(sh));
+  if(!same) C = { loc: sh.loc, zone: sh.zone, spot: sh.spot, items: [], startedAt: new Date().toISOString(), check: sh.check || '', products: sh.products || [] };
   ls('es_loc', sh.loc); saveDraft();
   V = { s:'count' }; history.replaceState(V, ''); render(); window.scrollTo(0, 0);
 }
@@ -422,7 +436,12 @@ function countHTML(){
   if(!C) return '<p class="sub">Aucun comptage en cours.</p>';
   const ph = zonePhoto(C.loc, C.zone);
   const n = C.items.reduce((a, i) => a + i.count, 0);
-  let h = `<div class="card shelfhead">${ph ? `<img src="${esc(ph)}" alt="" onerror="this.remove()">` : ''}<div><b>${esc(C.zone)} · ${esc(spotLabel(C.loc, C.zone, C.spot))}</b><span class="sub">Scannez chaque article, un par un. 1 scan = 1 article.</span></div></div>
+  let h = `<div class="card shelfhead">${ph ? `<img src="${esc(ph)}" alt="" onerror="this.remove()">` : ''}<div><b>${esc(C.zone)} · ${esc(spotLabel(C.loc, C.zone, C.spot))}</b><span class="sub">Scannez chaque article, un par un. 1 scan = 1 article.</span></div></div>`;
+  if(C.check){
+    h += `<div class="notice warn">🔍 Vérification : comptez seulement ces produits sur l’étagère. Chaque teinte / couleur a son propre code : scannez-les une par une, ne les mélangez pas.</div>
+      <div class="card chk-list" style="padding:4px 8px">${(C.products || []).map(p => { const src = imgOf(p.barcode); return `<div class="row"><span class="th">${imgTag(src, initials(p.name, p.barcode))}</span><div class="nm">${esc(p.name || 'Produit')}<small>${esc(p.barcode)}</small></div></div>`; }).join('')}</div>`;
+  }
+  h += `
     <div class="scanin"><input id="scan" inputmode="numeric" autocomplete="off" placeholder="Scannez un article"><button id="ok">OK</button><button class="cam" id="cam" aria-label="Appareil photo">📷</button></div>`;
   if(C.items.length){
     const it = C.items[0], src = picOf(it);
@@ -483,10 +502,11 @@ function finishShelf(){
     $('#s0').onclick = closeSheet;
     $('#s1').onclick = () => {
       if(!user){ closeSheet(); lock(); return; }
-      const body = { opId: rid('sc'), location: C.loc, zone: C.zone, spot: C.spot, at: new Date().toISOString(),
+      const body = { opId: rid('sc'), location: C.loc, zone: C.zone, spot: C.spot, at: new Date().toISOString(), check: C.check || '',
         items: C.items.map(it => ({ barcode: it.barcode, name: it.name, count: it.count, photo: it.photo || '' })) };
       QUEUE.push({ kind:'count', body, by: user.name, hash: user.hash });
-      if(DATA && DATA.recount) DATA.recount = DATA.recount.filter(r => !(r[0] === C.loc && r[2] === C.spot));
+      if(DATA && DATA.recount && !C.check) DATA.recount = DATA.recount.filter(r => !(r[0] === C.loc && r[2] === C.spot));
+      if(C.check && DATA && DATA.checks){ const c = DATA.checks.find(x => x.id === C.check); if(c){ c.countedBy = (c.countedBy || []).concat([user.name]); ls('es_cache', JSON.stringify(DATA)); } }
       saveQueue(); C = null; saveDraft(); closeSheet();
       V = { s:'pick', loc: body.location, zone: body.zone }; history.replaceState(V, ''); render();
       toast(online ? '✅ Envoyé. Scannez l’étagère suivante.' : '✅ Gardé sur le téléphone. Scannez l’étagère suivante.');
@@ -587,26 +607,47 @@ function valHTML(){
   (VAL.groups || []).forEach((g, gi) => {
     const cs = g.counts.slice(-2);
     const st = cs[cs.length - 1].status, b = ST_BADGE[st] || ['wait', st];
-    const keys = {}; const name = {}; const pic = {};
-    cs.forEach(c => c.items.forEach(it => { const k = bkey(it.barcode); keys[k] = 1; name[k] = name[k] || it.name; if(it.photo) pic[k] = driveThumb(it.photo); }));
-    Object.keys(g.now || {}).forEach(k => { keys[k] = 1; name[k] = name[k] || (g.names || {})[k]; });
-    const qty = (c, k) => c.items.filter(it => bkey(it.barcode) === k).reduce((a, it) => a + (Number(it.count) || 0), 0);
-    const rows = Object.keys(keys).sort((a, b2) => String(name[a] || a).localeCompare(String(name[b2] || b2))).map(k => {
-      const v = cs.map(c => qty(c, k)), now = (g.now || {})[k] || 0;
-      const diff = cs.length === 2 && v[0] !== v[1];
-      const src = pic[k] || imgOf(k);
-      return `<tr><td>${src ? `<img class="mini" src="${esc(src)}" alt="">` : ''}${esc(name[k] || k)}</td>${v.map(x => `<td class="${diff ? 'diff' : ''}">${x}</td>`).join('')}<td class="sub">${now}</td></tr>`;
+    const rows = groupRows(g), tick = groupTicks(g);
+    const tot = cs.map((c, ci) => rows.reduce((a, r) => a + r.v[ci], 0)), totNow = rows.reduce((a, r) => a + r.now, 0);
+    const trs = rows.map(r => {
+      const on = !!tick[r.k];
+      return `<tr class="${on ? 'ticked' : ''}"><td>${r.src ? `<img class="mini" src="${esc(r.src)}" alt="">` : ''}${esc(r.name || r.k)}</td>${r.v.map(x => `<td class="${r.diff ? 'diff' : ''}">${x}</td>`).join('')}<td class="sub">${r.now}</td><td class="tk"><input type="checkbox" data-tk="${gi}|${esc(r.k)}" ${on ? 'checked' : ''} ${BULK.on ? 'disabled' : ''} aria-label="À vérifier"></td></tr>`;
     }).join('');
+    const nTick = rows.filter(r => tick[r.k]).length, nRest = rows.length - nTick;
+    const restDiff = cs.length === 2 && rows.some(r => !tick[r.k] && r.diff);
     const when = c => { const d = new Date(c.at); return isNaN(d) ? '' : d.toLocaleString('fr-FR', { weekday:'short', hour:'2-digit', minute:'2-digit' }); };
-    h += `<div class="card"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b style="font-size:19px">${esc(locName(g.location))} · ${esc(g.zone)} · ${esc(spotLabel(g.location, g.zone, g.spot))}</b><span class="badge ${b[0]}">${esc(b[1])}</span></div>
-      <div class="sub">${cs.map(c => esc(c.by) + ' (' + esc(when(c)) + ')').join(' · ')}</div>
-      <table class="vtab"><tr><th>Produit</th>${cs.map(c => `<th>${esc(c.by)}</th>`).join('')}<th class="sub">Stock actuel</th></tr>${rows || `<tr><td colspan="${cs.length + 2}" class="sub">Étagère vide</td></tr>`}</table>
-      <div class="vbtns">${cs.length === 1 || st === 'Concordant' ? `<button class="go ok" data-keep="${gi}|${esc(cs[cs.length - 1].id)}">✔ Valider</button>` : cs.map(c => `<button class="go" data-keep="${gi}|${esc(c.id)}">Garder ${esc(c.by)}</button>`).join('')}<button class="ghost" data-rec="${gi}">↻ Recompter</button></div></div>`;
+    const note = cs.map(c => c.note).filter(Boolean)[0] || '';
+    const mainLbl = nTick ? `✔ Valider ${nRest} · 🔍 Vérifier ${nTick}` : '✔ Valider';
+    h += `<div class="card"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b style="font-size:19px">${g.check ? '🔍 ' : ''}${esc(locName(g.location))} · ${esc(g.zone)} · ${esc(spotLabel(g.location, g.zone, g.spot))}</b><span class="badge ${b[0]}">${esc(b[1])}</span></div>
+      <div class="sub">${g.check ? 'Vérification de produits · ' : ''}${cs.map(c => esc(c.by) + ' (' + esc(when(c)) + ')').join(' · ')}</div>
+      ${note ? `<div class="notice warn" style="margin-top:8px">${esc(note)}</div>` : ''}
+      <table class="vtab"><tr><th>Produit</th>${cs.map(c => `<th>${esc(c.by)}</th>`).join('')}<th class="sub">Stock actuel</th><th class="sub">🔍</th></tr>${trs || `<tr><td colspan="${cs.length + 3}" class="sub">Étagère vide</td></tr>`}
+      <tr class="tot"><td>Total</td>${tot.map(x => `<td>${x}</td>`).join('')}<td class="sub">${totNow}</td><td></td></tr></table>
+      <div class="sub">🔍 Cochez les produits à faire vérifier : ils gardent leur stock et passent en premier au comptage de demain.</div>
+      <div class="vbtns">${restDiff ? cs.map(c => `<button class="go" data-keep="${gi}|${esc(c.id)}">Garder ${esc(c.by)}${nTick ? ' · 🔍 ' + nTick : ''}</button>`).join('') : `<button class="go ok" data-keep="${gi}|${esc(cs[cs.length - 1].id)}">${mainLbl}</button>`}<button class="ghost" data-rec="${gi}">↻ Recompter tout</button></div></div>`;
   });
   return h;
 }
 let BULK = { on:false, done:0, total:0, fail:0 };
-function concordGroups(){ return (VAL.groups || []).filter(g => { const cs = g.counts.slice(-2); return cs.length === 2 && cs[1].status === 'Concordant'; }); }
+// Lignes d'une étagère à valider. Vérification de produits : seulement les produits demandés + ce qui a été scanné.
+function groupRows(g){
+  const cs = g.counts.slice(-2);
+  const keys = {}, name = {}, pic = {};
+  cs.forEach(c => c.items.forEach(it => { const k = bkey(it.barcode); keys[k] = 1; name[k] = name[k] || it.name; if(it.photo) pic[k] = driveThumb(it.photo); }));
+  if(g.check) (g.checkProducts || []).forEach(p => { const k = bkey(p.barcode); keys[k] = 1; name[k] = name[k] || p.name; });
+  else Object.keys(g.now || {}).forEach(k => { keys[k] = 1; name[k] = name[k] || (g.names || {})[k]; });
+  const qty = (c, k) => c.items.filter(it => bkey(it.barcode) === k).reduce((a, it) => a + (Number(it.count) || 0), 0);
+  return Object.keys(keys).sort((a, b2) => String(name[a] || a).localeCompare(String(name[b2] || b2))).map(k => {
+    const v = cs.map(c => qty(c, k)), now = (g.now || {})[k] || 0;
+    return { k, name: name[k], v, now, diff: cs.length === 2 && v[0] !== v[1], src: pic[k] || imgOf(k) };
+  });
+}
+// Cochés d'office : les produits où les 2 comptages diffèrent, et ceux en stock que personne n'a trouvés.
+function groupTicks(g){
+  if(!g.tick){ g.tick = {}; groupRows(g).forEach(r => { if(r.diff || (r.now > 0 && r.v.every(x => x === 0))) g.tick[r.k] = 1; }); }
+  return g.tick;
+}
+function concordGroups(){ return (VAL.groups || []).filter(g => { const cs = g.counts.slice(-2); return cs.length === 2 && cs[1].status === 'Concordant' && !cs.some(c => c.note) && !Object.keys(groupTicks(g)).length; }); }
 function bulkValidate(){
   const list = concordGroups(); if(!list.length || BULK.on) return;
   openSheet(`<h3>✔ Valider ${list.length} étagère(s) ?</h3><div class="sub">Seulement celles comptées 2 fois avec les mêmes chiffres. Le stock de chaque étagère sera mis à jour (ventes depuis déduites).</div><button class="go ok" id="bok">Oui, tout valider</button><button class="ghost" id="bx">Annuler</button>`, () => {
@@ -634,6 +675,7 @@ function bindVal(){
   const r = document.querySelector('[data-act="vre"]'); if(r) r.onclick = loadVal;
   const va = document.querySelector('[data-act="vall"]'); if(va) va.onclick = bulkValidate;
   if(BULK.on){ document.querySelectorAll('[data-keep],[data-rec]').forEach(b => b.disabled = true); return; }
+  document.querySelectorAll('[data-tk]').forEach(c => c.onchange = () => { const [gi, k] = c.dataset.tk.split('|'); const g = VAL.groups[+gi]; if(!g) return; const t = groupTicks(g); if(c.checked) t[k] = 1; else delete t[k]; render(); });
   document.querySelectorAll('[data-keep]').forEach(b => b.onclick = () => { const [gi, id] = b.dataset.keep.split('|'); decide(+gi, 'garder', id, b); });
   document.querySelectorAll('[data-rec]').forEach(b => b.onclick = () => decide(+b.dataset.rec, 'recompter', '', b));
 }
@@ -641,9 +683,11 @@ async function decide(gi, decision, keepId, btn){
   const g = VAL.groups && VAL.groups[gi]; if(!g) return;
   btn.disabled = true; btn.textContent = '…';
   try {
-    const d = await post({ action:'staffCountDecide', by: user.name, userHash: user.hash, ids: g.counts.map(c => c.id), decision, keepId });
+    const check = decision === 'garder' ? Object.keys(groupTicks(g)) : [];
+    if(check.length && !(DATA && DATA.checksOk)) throw new Error('Pour vérifier des produits, collez d’abord « LATEST - Code GS » et redéployez (Nouvelle version).');
+    const d = await post({ action:'staffCountDecide', by: user.name, userHash: user.hash, ids: g.counts.map(c => c.id), decision, keepId, check });
     if(!d || !d.success) throw new Error((d && d.error) || 'Échec');
-    toast(decision === 'garder' ? '✔ Stock de l’étagère mis à jour' + (d.note ? ' (' + d.note + ')' : '') : '↻ Étagère à recompter');
+    toast(decision === 'garder' ? '✔ Stock de l’étagère mis à jour' + (check.length ? ' · 🔍 ' + check.length + ' à vérifier demain' : '') : '↻ Étagère à recompter');
     VAL.groups.splice(gi, 1); render();
   } catch(e){ toast(/fetch|Network|Load failed/i.test(e.message) ? 'Pas de réseau. Réessayez.' : e.message); btn.disabled = false; render(); }
 }
