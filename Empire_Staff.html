@@ -117,6 +117,8 @@ main{padding:14px 14px calc(110px + env(safe-area-inset-bottom));max-width:640px
 .vtab tr.ticked td{background:var(--warn-soft)}
 .grid button.late{border-color:var(--bad);background:var(--bad-soft);color:var(--bad)}
 .chk-list .row{opacity:1}
+.bc{display:block;font-size:12px;color:var(--muted);letter-spacing:.3px}.bc b{color:var(--ink,inherit);font-size:14px}
+.vtab td.pn{cursor:pointer}
 .vbtns button{flex:1 1 40%;margin:0;padding:13px;font-size:16px}
 .mini{width:34px;height:34px;object-fit:contain;border-radius:6px;vertical-align:middle;background:#fff;margin-right:6px}
 @media (prefers-color-scheme:dark){:root{--bg:#150b11;--surface:#21131b;--sunk:#1a0f16;--ink:#f7ecf2;--muted:#b39aa8;--line:#3a2530;--brand:#e0428a;--brand-soft:#4a1a32;--ok-soft:#173a29;--warn-soft:#432a10;--bad-soft:#45191c;--ok:#5fd39a;--warn:#f3a65a;--bad:#ff7d84}}
@@ -439,7 +441,7 @@ function countHTML(){
   let h = `<div class="card shelfhead">${ph ? `<img src="${esc(ph)}" alt="" onerror="this.remove()">` : ''}<div><b>${esc(C.zone)} · ${esc(spotLabel(C.loc, C.zone, C.spot))}</b><span class="sub">Scannez chaque article, un par un. 1 scan = 1 article.</span></div></div>`;
   if(C.check){
     h += `<div class="notice warn">🔍 Vérification : comptez seulement ces produits sur l’étagère. Chaque teinte / couleur a son propre code : scannez-les une par une, ne les mélangez pas.</div>
-      <div class="card chk-list" style="padding:4px 8px">${(C.products || []).map(p => { const src = imgOf(p.barcode); return `<div class="row"><span class="th">${imgTag(src, initials(p.name, p.barcode))}</span><div class="nm">${esc(p.name || 'Produit')}<small>${esc(p.barcode)}</small></div></div>`; }).join('')}</div>`;
+      <div class="card chk-list" style="padding:4px 8px">${(C.products || []).map(p => { const src = imgOf(p.barcode); return `<div class="row"><span class="th">${imgTag(src, initials(p.name, p.barcode))}</span><div class="nm">${esc(p.name || 'Produit')}${bcHTML(p.barcode)}</div></div>`; }).join('')}</div>`;
   }
   h += `
     <div class="scanin"><input id="scan" inputmode="numeric" autocomplete="off" placeholder="Scannez un article"><button id="ok">OK</button><button class="cam" id="cam" aria-label="Appareil photo">📷</button></div>`;
@@ -486,6 +488,7 @@ function addCode(code, nm){
   const k = bkey(code);
   const i = C.items.findIndex(it => bkey(it.barcode) === k);
   if(i < 0 && !nameOf(code) && !nm) return unknownAsk(code);
+  if(C.check && !(C.products || []).some(p => bkey(p.barcode) === k)){ beep(false); toast('⚠ Pas dans la liste à vérifier : regardez bien la teinte. Compté quand même.'); }
   if(i >= 0){ const it = C.items.splice(i, 1)[0]; it.count++; C.items.unshift(it); }
   else C.items.unshift({ barcode: code, name: nameOf(code) || nm || '', count: 1 });
   C.flash = true; beep(true); saveDraft(); render();
@@ -611,7 +614,7 @@ function valHTML(){
     const tot = cs.map((c, ci) => rows.reduce((a, r) => a + r.v[ci], 0)), totNow = rows.reduce((a, r) => a + r.now, 0);
     const trs = rows.map(r => {
       const on = !!tick[r.k];
-      return `<tr class="${on ? 'ticked' : ''}"><td>${r.src ? `<img class="mini" src="${esc(r.src)}" alt="">` : ''}${esc(r.name || r.k)}</td>${r.v.map(x => `<td class="${r.diff ? 'diff' : ''}">${x}</td>`).join('')}<td class="sub">${r.now}</td><td class="tk"><input type="checkbox" data-tk="${gi}|${esc(r.k)}" ${on ? 'checked' : ''} ${BULK.on ? 'disabled' : ''} aria-label="À vérifier"></td></tr>`;
+      return `<tr class="${on ? 'ticked' : ''}"><td class="pn" data-pc="${gi}|${esc(r.k)}">${r.src ? `<img class="mini" src="${esc(r.src)}" alt="">` : ''}${esc(r.name || r.k)}${bcHTML(r.bc)}</td>${r.v.map(x => `<td class="${r.diff ? 'diff' : ''}">${x}</td>`).join('')}<td class="sub">${r.now}</td><td class="tk"><input type="checkbox" data-tk="${gi}|${esc(r.k)}" ${on ? 'checked' : ''} ${BULK.on ? 'disabled' : ''} aria-label="À vérifier"></td></tr>`;
     }).join('');
     const nTick = rows.filter(r => tick[r.k]).length, nRest = rows.length - nTick;
     const restDiff = cs.length === 2 && rows.some(r => !tick[r.k] && r.diff);
@@ -630,16 +633,22 @@ function valHTML(){
 }
 let BULK = { on:false, done:0, total:0, fail:0 };
 // Lignes d'une étagère à valider. Vérification de produits : seulement les produits demandés + ce qui a été scanné.
+// Code-barres : 4 derniers chiffres en gras (les teintes diffèrent souvent à la fin).
+function bcHTML(bc){ bc = String(bc || ''); return `<span class="bc">${esc(bc.slice(0, -4))}<b>${esc(bc.slice(-4))}</b></span>`; }
+function productCard(bc, name, src){
+  openSheet(`<h3>${esc(name || 'Produit')}</h3>${src ? `<div style="text-align:center"><img src="${esc(src)}" alt="" style="max-width:100%;max-height:300px;border-radius:14px"></div>` : ''}
+    <div class="card" style="text-align:center;font-size:22px;letter-spacing:1px">${esc(String(bc).slice(0, -4))}<b style="font-size:28px">${esc(String(bc).slice(-4))}</b></div><button class="ghost" id="pcx">Fermer</button>`, () => { $('#pcx').onclick = closeSheet; });
+}
 function groupRows(g){
   const cs = g.counts.slice(-2);
-  const keys = {}, name = {}, pic = {};
-  cs.forEach(c => c.items.forEach(it => { const k = bkey(it.barcode); keys[k] = 1; name[k] = name[k] || it.name; if(it.photo) pic[k] = driveThumb(it.photo); }));
-  if(g.check) (g.checkProducts || []).forEach(p => { const k = bkey(p.barcode); keys[k] = 1; name[k] = name[k] || p.name; });
+  const keys = {}, name = {}, pic = {}, raw = {};
+  cs.forEach(c => c.items.forEach(it => { const k = bkey(it.barcode); keys[k] = 1; name[k] = name[k] || it.name; raw[k] = raw[k] || it.barcode; if(it.photo) pic[k] = driveThumb(it.photo); }));
+  if(g.check) (g.checkProducts || []).forEach(p => { const k = bkey(p.barcode); keys[k] = 1; name[k] = name[k] || p.name; raw[k] = raw[k] || p.barcode; });
   else Object.keys(g.now || {}).forEach(k => { keys[k] = 1; name[k] = name[k] || (g.names || {})[k]; });
   const qty = (c, k) => c.items.filter(it => bkey(it.barcode) === k).reduce((a, it) => a + (Number(it.count) || 0), 0);
   return Object.keys(keys).sort((a, b2) => String(name[a] || a).localeCompare(String(name[b2] || b2))).map(k => {
     const v = cs.map(c => qty(c, k)), now = (g.now || {})[k] || 0;
-    return { k, name: name[k], v, now, diff: cs.length === 2 && v[0] !== v[1], src: pic[k] || imgOf(k) };
+    return { k, bc: raw[k] || k, name: name[k], v, now, diff: cs.length === 2 && v[0] !== v[1], src: pic[k] || imgOf(k) };
   });
 }
 // Cochés d'office : les produits où les 2 comptages diffèrent, et ceux en stock que personne n'a trouvés.
@@ -675,6 +684,7 @@ function bindVal(){
   const r = document.querySelector('[data-act="vre"]'); if(r) r.onclick = loadVal;
   const va = document.querySelector('[data-act="vall"]'); if(va) va.onclick = bulkValidate;
   if(BULK.on){ document.querySelectorAll('[data-keep],[data-rec]').forEach(b => b.disabled = true); return; }
+  document.querySelectorAll('[data-pc]').forEach(td => td.onclick = () => { const [gi, k] = td.dataset.pc.split('|'); const g = VAL.groups[+gi]; const r = g && groupRows(g).find(x => x.k === k); if(r) productCard(r.bc, r.name, r.src); });
   document.querySelectorAll('[data-tk]').forEach(c => c.onchange = () => { const [gi, k] = c.dataset.tk.split('|'); const g = VAL.groups[+gi]; if(!g) return; const t = groupTicks(g); if(c.checked) t[k] = 1; else delete t[k]; render(); });
   document.querySelectorAll('[data-keep]').forEach(b => b.onclick = () => { const [gi, id] = b.dataset.keep.split('|'); decide(+gi, 'garder', id, b); });
   document.querySelectorAll('[data-rec]').forEach(b => b.onclick = () => decide(+b.dataset.rec, 'recompter', '', b));
