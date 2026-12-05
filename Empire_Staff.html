@@ -577,6 +577,10 @@ const ST_BADGE = { '1er comptage': ['wait', '1 seul comptage'], 'Concordant': ['
 function valHTML(){
   if(!isAdmin()) return '<p class="sub">Réservé aux codes Admin.</p>';
   let h = `<button class="ghost" data-act="vre" style="margin:0 0 12px">↻ Rafraîchir</button>`;
+  // 5 déc. : tout valider d'un coup quand les 2 comptages sont identiques.
+  const nConc = concordGroups().length;
+  if(BULK.on) h += `<div class="notice ok">✔ Validation en cours : ${BULK.done} / ${BULK.total}${BULK.fail ? ' · ' + BULK.fail + ' échec(s)' : ''}… Vous pouvez poser l’appareil, ne fermez pas l’appli.</div>`;
+  else if(nConc) h += `<button class="go ok" data-act="vall" style="margin:0 0 12px">✔ Valider tous les concordants (${nConc})</button>`;
   if(VAL.busy) h += `<div class="notice ok">Chargement…</div>`;
   if(VAL.err) h += `<div class="notice bad">${esc(VAL.err)}</div>`;
   if(VAL.groups && !VAL.groups.length) h += `<p class="sub" style="text-align:center;margin:30px 0">Rien à valider. 👍</p>`;
@@ -601,8 +605,35 @@ function valHTML(){
   });
   return h;
 }
+let BULK = { on:false, done:0, total:0, fail:0 };
+function concordGroups(){ return (VAL.groups || []).filter(g => { const cs = g.counts.slice(-2); return cs.length === 2 && cs[1].status === 'Concordant'; }); }
+function bulkValidate(){
+  const list = concordGroups(); if(!list.length || BULK.on) return;
+  openSheet(`<h3>✔ Valider ${list.length} étagère(s) ?</h3><div class="sub">Seulement celles comptées 2 fois avec les mêmes chiffres. Le stock de chaque étagère sera mis à jour (ventes depuis déduites).</div><button class="go ok" id="bok">Oui, tout valider</button><button class="ghost" id="bx">Annuler</button>`, () => {
+    $('#bx').onclick = closeSheet;
+    $('#bok').onclick = async () => {
+      closeSheet();
+      BULK = { on:true, done:0, total:list.length, fail:0 }; render();
+      const me = { name: user.name, hash: user.hash };
+      for(const g of list){
+        const cs = g.counts.slice(-2); lastActive = Date.now();   // pas de verrouillage pendant la validation
+        try {
+          const d = await post({ action:'staffCountDecide', by: me.name, userHash: me.hash, ids: g.counts.map(c => c.id), decision:'garder', keepId: cs[1].id });
+          if(!d || !d.success) throw new Error((d && d.error) || 'Échec');
+          const i = VAL.groups.indexOf(g); if(i !== -1) VAL.groups.splice(i, 1);
+        } catch(e){ BULK.fail++; }
+        BULK.done++; if(V.s === 'valider') render();
+      }
+      const f = BULK.fail; BULK.on = false;
+      toast(f ? `✔ ${BULK.total - f} validée(s) · ${f} à refaire (touchez ↻ Rafraîchir)` : `✔ ${BULK.total} étagère(s) validée(s)`);
+      render();
+    };
+  });
+}
 function bindVal(){
   const r = document.querySelector('[data-act="vre"]'); if(r) r.onclick = loadVal;
+  const va = document.querySelector('[data-act="vall"]'); if(va) va.onclick = bulkValidate;
+  if(BULK.on){ document.querySelectorAll('[data-keep],[data-rec]').forEach(b => b.disabled = true); return; }
   document.querySelectorAll('[data-keep]').forEach(b => b.onclick = () => { const [gi, id] = b.dataset.keep.split('|'); decide(+gi, 'garder', id, b); });
   document.querySelectorAll('[data-rec]').forEach(b => b.onclick = () => decide(+b.dataset.rec, 'recompter', '', b));
 }
