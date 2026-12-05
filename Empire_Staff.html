@@ -263,16 +263,21 @@ async function loadData(){
   try { const d = await api({ action:'getZonePhotos' }); if(d && d.success && d.images){ ZIMG = d.images; ls('s1981_zimg', JSON.stringify(ZIMG)); } } catch(e){}
   try { const d = await api({ action:'getMapLayouts' }); if(d && d.success && d.layouts){ ls('s1981_maps', JSON.stringify(d.layouts)); applySheetZones(d.layouts); } } catch(e){}
 }
-let USERS_ERR = '';
+let USERS_ERR = '', USERS_WARN = '';
 async function refreshUsers(){
   if(!URL_ || !KEY) return;
-  USERS_ERR = '';
+  USERS_ERR = ''; USERS_WARN = '';
   try {
     let d = await api({ action:'getStaffUsers' });
     if(d && d.success && Array.isArray(d.users)){ USERS = d.users; ls('es_users', JSON.stringify(USERS)); return; }
     const e1 = (d && d.error) || '';
     d = await api({ action:'getCounterUsers' });   // Code GS pas encore à jour : codes Stock1981 seulement
-    if(d && d.success && Array.isArray(d.users)){ USERS = d.users.map(u => ({ name: u.name, role: u.role, hashes: [u.hash], active: u.active })); return; }
+    if(d && d.success && Array.isArray(d.users)){
+      USERS = d.users.map(u => ({ name: u.name, role: u.role, hashes: [u.hash], active: u.active }));
+      // 5 déc. : ne plus se taire — sans getStaffUsers, les employés de la caisse manquent.
+      USERS_WARN = 'Employés de la caisse non chargés : le lien du Sheet enregistré sur cet appareil est une ancienne version. Touchez « Changer le lien du Sheet et la clé » et collez le lien utilisé sur les autres appareils.';
+      return;
+    }
     const e2 = (d && d.error) || e1 || 'réponse inattendue';
     USERS_ERR = /Invalid key/i.test(e2) ? 'La clé enregistrée sur ce téléphone n’est plus la bonne.' : 'Le Sheet a répondu : ' + e2;
   } catch(e){ USERS_ERR = 'Pas de réponse du Sheet : vérifiez le réseau ou le lien.'; }
@@ -768,7 +773,10 @@ function drawLock(msg){
     <div class="users">${users.map(u => `<button data-u="${esc(u.name)}" aria-pressed="${u.name === pickName}">${esc(u.name)}</button>`).join('')}</div>
     <p>Votre code</p><div class="dots">${[0,1,2,3].map(i => `<i class="${i < pin.length ? 'f' : ''}"></i>`).join('')}</div>
     <div class="lockerr">${esc(msg)}</div>
-    <div class="pad">${['1','2','3','4','5','6','7','8','9','','0','⌫'].map(k => k ? `<button data-k="${k}" aria-label="${k === '⌫' ? 'Effacer' : k}">${k}</button>` : '<span></span>').join('')}</div>`;
+    <div class="pad">${['1','2','3','4','5','6','7','8','9','','0','⌫'].map(k => k ? `<button data-k="${k}" aria-label="${k === '⌫' ? 'Effacer' : k}">${k}</button>` : '<span></span>').join('')}</div>
+    ${(USERS_WARN || USERS_ERR) ? `<div class="lockerr" style="max-width:460px;margin:14px auto 0">⚠️ ${esc(USERS_WARN || USERS_ERR)}</div>` : ''}
+    <button class="ghost" id="lreset" style="max-width:420px;margin:12px auto;background:rgba(255,255,255,.14);color:#fff;font-size:14px">Changer le lien du Sheet et la clé</button>`;
+  $('#lreset').onclick = () => { URL_ = ''; KEY = ''; pin = ''; drawLock(''); };
   box.querySelectorAll('[data-u]').forEach(b => b.onclick = () => { pickName = b.dataset.u; pin = ''; drawLock(''); });
   box.querySelectorAll('[data-k]').forEach(b => b.onclick = () => key(b.dataset.k));
 }
