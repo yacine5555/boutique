@@ -119,6 +119,11 @@ main{padding:14px 14px calc(110px + env(safe-area-inset-bottom));max-width:640px
 .chk-list .row{opacity:1}
 .bc{display:block;font-size:12px;color:var(--muted);letter-spacing:.3px}.bc b{color:var(--ink,inherit);font-size:14px}
 .vtab td.pn{cursor:pointer}
+.vtab tr.decided td{background:var(--ok-soft)}
+.vtab td.dec{font-weight:800;color:var(--ok);font-size:16px;line-height:1.1}.vtab td.dec small{display:block;font-size:11px;font-weight:600;color:var(--muted)}
+.pick{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.pick button{flex:1 1 40%;padding:16px 8px;font-size:18px;font-weight:800;border-radius:14px;border:2px solid var(--line);background:var(--card,#fff)}
+.numin{display:flex;gap:8px;align-items:center;justify-content:center;margin:10px 0}.numin input{width:110px;font-size:30px;text-align:center;padding:10px;border-radius:14px;border:2px solid var(--line)}.numin button{width:56px;height:56px;font-size:28px;border-radius:14px;border:0;background:var(--sunk)}
+.acc{display:flex;justify-content:space-between;align-items:center;gap:10px}.acc .pct{font-size:26px;font-weight:900}
 .vbtns button{flex:1 1 40%;margin:0;padding:13px;font-size:16px}
 .mini{width:34px;height:34px;object-fit:contain;border-radius:6px;vertical-align:middle;background:#fff;margin-right:6px}
 @media (prefers-color-scheme:dark){:root{--bg:#150b11;--surface:#21131b;--sunk:#1a0f16;--ink:#f7ecf2;--muted:#b39aa8;--line:#3a2530;--brand:#e0428a;--brand-soft:#4a1a32;--ok-soft:#173a29;--warn-soft:#432a10;--bad-soft:#45191c;--ok:#5fd39a;--warn:#f3a65a;--bad:#ff7d84}}
@@ -304,9 +309,13 @@ async function flush(){
       } else if(o.kind === 'photo'){
         const d = await post({ action:'staffPhoto', by: o.by, userHash: o.hash, barcode: o.barcode, name: o.name, dataUrl: o.dataUrl });
         if(d && d.success){ PHOTO_IDS[o.lid] = d.id; QUEUE = QUEUE.filter(x => x !== o); }
-        else if(d && d.error){ toast('Photo refusée : ' + d.error); QUEUE = QUEUE.filter(x => x !== o); }
+        else if(d && d.error){
+          // 6 déc. : on ne jette plus la photo (Drive pas autorisé, etc.) — elle reste sur le téléphone et repart plus tard.
+          if(/illisible/i.test(d.error)) QUEUE = QUEUE.filter(x => x !== o);
+          else { if(!o.fail) toast('📷 Photo gardée sur le téléphone : ' + d.error); o.fail = d.error; }
+        }
       } else if(o.kind === 'count'){
-        if(o.body.items.some(it => it.photo && !PHOTO_IDS[it.photo] && QUEUE.some(x => x.kind === 'photo' && x.lid === it.photo))) continue;
+        if(o.body.items.some(it => it.photo && !PHOTO_IDS[it.photo] && QUEUE.some(x => x.kind === 'photo' && x.lid === it.photo && !x.fail))) continue;
         const body = Object.assign({}, o.body, { items: o.body.items.map(it => Object.assign({}, it, { photo: it.photo ? (PHOTO_IDS[it.photo] || '') : '' })) });
         const d = await post(Object.assign({ action:'staffCount', by: o.by, userHash: o.hash }, body));
         if(d && d.success){ QUEUE = QUEUE.filter(x => x !== o); }
@@ -343,6 +352,7 @@ function render(){
   else if(V.s === 'pick'){ t.innerHTML = '📦 Compter<small>Quelle étagère ?</small>'; m.innerHTML = pickHTML(); bindPick(); }
   else if(V.s === 'count'){ t.innerHTML = C ? esc(C.zone) + ' · ' + esc(spotLabel(C.loc, C.zone, C.spot)) + '<small>' + esc(locName(C.loc)) + '</small>' : 'Compter'; m.innerHTML = countHTML(); bindCount(); }
   else if(V.s === 'valider'){ t.innerHTML = '✅ À valider<small>Comptages du personnel</small>'; m.innerHTML = valHTML(); bindVal(); }
+  else if(V.s === 'precision'){ t.innerHTML = '🎯 Précision<small>Comptages validés</small>'; m.innerHTML = accHTML(); bindAcc(); }
   else if(V.s === 'inconnus'){ t.innerHTML = '🆕 Produits inconnus<small>Scannés par le personnel</small>'; m.innerHTML = unkHTML(); bindUnk(); }
 }
 function isAdmin(){ return user && user.role === 'Admin'; }
@@ -362,6 +372,7 @@ function homeHTML(){
   }
   if(isAdmin()){
     h += `<div class="sect">Admin</div><button class="big alt" data-act="valider"><span>✅</span><div>À valider<small>Garder un comptage ou faire recompter</small></div></button>`;
+    h += `<button class="big alt" data-act="precision"><span>🎯</span><div>Précision des comptages<small>Qui compte juste, qui se trompe</small></div></button>`;
     h += `<button class="big alt" data-act="inconnus"><span>🆕</span><div>Produits inconnus${UNK.items ? ' (' + UNK.items.length + ')' : ''}<small>Photo + code-barres : donner nom, prix, coût</small></div></button>`;
   }
   const w = waitingCounts();
@@ -372,6 +383,7 @@ function bindHome(){
   const r = document.querySelector('[data-act="resume"]'); if(r) r.onclick = () => go({ s:'count' });
   document.querySelector('[data-act="count"]').onclick = () => { if(C && C.items.length) return askDrop(() => go({ s:'pick' })); C = null; saveDraft(); go({ s:'pick' }); };
   const v = document.querySelector('[data-act="valider"]'); if(v) v.onclick = () => { go({ s:'valider' }); loadVal(); };
+  const pr = document.querySelector('[data-act="precision"]'); if(pr) pr.onclick = () => { go({ s:'precision' }); loadAcc(7); };
   const un = document.querySelector('[data-act="inconnus"]'); if(un) un.onclick = () => { go({ s:'inconnus' }); loadUnk(); };
   if(isAdmin() && online && Date.now() - UNK.at > 60000) loadUnk();
   document.querySelectorAll('[data-rc]').forEach(b => b.onclick = () => { const [loc, zone, spot] = b.dataset.rc.split('|'); startShelf({ loc, zone, spot }); });
@@ -610,23 +622,26 @@ function valHTML(){
   (VAL.groups || []).forEach((g, gi) => {
     const cs = g.counts.slice(-2);
     const st = cs[cs.length - 1].status, b = ST_BADGE[st] || ['wait', st];
-    const rows = groupRows(g), tick = groupTicks(g);
+    const rows = groupRows(g), tick = groupTicks(g), dec = groupDec(g);
     const tot = cs.map((c, ci) => rows.reduce((a, r) => a + r.v[ci], 0)), totNow = rows.reduce((a, r) => a + r.now, 0);
     const trs = rows.map(r => {
-      const on = !!tick[r.k];
-      return `<tr class="${on ? 'ticked' : ''}"><td class="pn" data-pc="${gi}|${esc(r.k)}">${r.src ? `<img class="mini" src="${esc(r.src)}" alt="">` : ''}${esc(r.name || r.k)}${bcHTML(r.bc)}</td>${r.v.map(x => `<td class="${r.diff ? 'diff' : ''}">${x}</td>`).join('')}<td class="sub">${r.now}</td><td class="tk"><input type="checkbox" data-tk="${gi}|${esc(r.k)}" ${on ? 'checked' : ''} ${BULK.on ? 'disabled' : ''} aria-label="À vérifier"></td></tr>`;
+      const dd = dec[r.k], on = !dd && !!tick[r.k];
+      const last = dd ? `<td class="dec">✔ ${dd.qty}<small>${esc(dd.now ? 'vous' : dd.from)}</small></td>` : `<td class="tk"><input type="checkbox" data-tk="${gi}|${esc(r.k)}" ${on ? 'checked' : ''} ${BULK.on ? 'disabled' : ''} aria-label="À vérifier"></td>`;
+      return `<tr class="${dd ? 'decided' : on ? 'ticked' : ''}"><td class="pn" data-pc="${gi}|${esc(r.k)}">${r.src ? `<img class="mini" src="${esc(r.src)}" alt="">` : ''}${esc(r.name || r.k)}${bcHTML(r.bc)}</td>${r.v.map(x => `<td class="${r.diff ? 'diff' : ''}">${x}</td>`).join('')}<td class="sub">${r.now}</td>${last}</tr>`;
     }).join('');
-    const nTick = rows.filter(r => tick[r.k]).length, nRest = rows.length - nTick;
-    const restDiff = cs.length === 2 && rows.some(r => !tick[r.k] && r.diff);
+    const nTick = rows.filter(r => tick[r.k] && !dec[r.k]).length, nRest = rows.length - nTick;
+    const restDiff = cs.length === 2 && rows.some(r => !tick[r.k] && !dec[r.k] && r.diff);
     const when = c => { const d = new Date(c.at); return isNaN(d) ? '' : d.toLocaleString('fr-FR', { weekday:'short', hour:'2-digit', minute:'2-digit' }); };
     const note = cs.map(c => c.note).filter(Boolean)[0] || '';
-    const mainLbl = nTick ? `✔ Valider ${nRest} · 🔍 Vérifier ${nTick}` : '✔ Valider';
+    const nDec = Object.keys(dec).length;
+    const mainLbl = (nTick ? `✔ Valider ${nRest} · 🔍 Vérifier ${nTick}` : '✔ Valider') + (nDec ? ` (${nDec} décidé${nDec > 1 ? 's' : ''} par vous)` : '');
     h += `<div class="card"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b style="font-size:19px">${g.check ? '🔍 ' : ''}${esc(locName(g.location))} · ${esc(g.zone)} · ${esc(spotLabel(g.location, g.zone, g.spot))}</b><span class="badge ${b[0]}">${esc(b[1])}</span></div>
       <div class="sub">${g.check ? 'Vérification de produits · ' : ''}${cs.map(c => esc(c.by) + ' (' + esc(when(c)) + ')').join(' · ')}</div>
       ${note ? `<div class="notice warn" style="margin-top:8px">${esc(note)}</div>` : ''}
       <table class="vtab"><tr><th>Produit</th>${cs.map(c => `<th>${esc(c.by)}</th>`).join('')}<th class="sub">Stock actuel</th><th class="sub">🔍</th></tr>${trs || `<tr><td colspan="${cs.length + 3}" class="sub">Étagère vide</td></tr>`}
       <tr class="tot"><td>Total</td>${tot.map(x => `<td>${x}</td>`).join('')}<td class="sub">${totNow}</td><td></td></tr></table>
-      <div class="sub">🔍 Cochez les produits à faire vérifier : ils gardent leur stock et passent en premier au comptage de demain.</div>
+      <div class="sub">Touchez un produit pour choisir le bon chiffre (= une personne, ou le vôtre). 🔍 coché = garde son stock et passe en premier au comptage de demain.</div>
+      <button class="ghost" data-me="${gi}" style="margin-top:8px">📷 Compter ici (scanner moi-même)</button>
       <div class="vbtns">${restDiff ? cs.map(c => `<button class="go" data-keep="${gi}|${esc(c.id)}">Garder ${esc(c.by)}${nTick ? ' · 🔍 ' + nTick : ''}</button>`).join('') : `<button class="go ok" data-keep="${gi}|${esc(cs[cs.length - 1].id)}">${mainLbl}</button>`}<button class="ghost" data-rec="${gi}">↻ Recompter tout</button></div></div>`;
   });
   return h;
@@ -639,12 +654,75 @@ function productCard(bc, name, src){
   openSheet(`<h3>${esc(name || 'Produit')}</h3>${src ? `<div style="text-align:center"><img src="${esc(src)}" alt="" style="max-width:100%;max-height:300px;border-radius:14px"></div>` : ''}
     <div class="card" style="text-align:center;font-size:22px;letter-spacing:1px">${esc(String(bc).slice(0, -4))}<b style="font-size:28px">${esc(String(bc).slice(-4))}</b></div><button class="ghost" id="pcx">Fermer</button>`, () => { $('#pcx').onclick = closeSheet; });
 }
+// 6 déc. — décider un produit : = une personne, mon chiffre, ou 🔍 à recompter.
+function decideCard(gi, k){
+  const g = VAL.groups[gi]; if(!g) return;
+  const r = groupRows(g).find(x => x.k === k); if(!r) return;
+  const cs = g.counts.slice(-2), dec = groupDec(g), tick = groupTicks(g), dd = dec[k];
+  const start = dd ? dd.qty : (cs.length ? r.v[cs.length - 1] : 0);
+  openSheet(`<h3>${esc(r.name || 'Produit')}</h3>
+    ${r.src ? `<div style="text-align:center"><img src="${esc(r.src)}" alt="" style="max-width:100%;max-height:200px;border-radius:14px"></div>` : ''}
+    <div style="text-align:center;font-size:20px;letter-spacing:1px;margin:6px 0">${esc(String(r.bc).slice(0, -4))}<b style="font-size:26px">${esc(String(r.bc).slice(-4))}</b></div>
+    <div class="sub" style="text-align:center">Stock actuel : ${r.now}</div>
+    <div class="pick">${cs.map((c, ci) => `<button data-from="${ci}">= ${esc(c.by)} (${r.v[ci]})</button>`).join('')}</div>
+    <div class="sub" style="text-align:center">Ou mon chiffre, après avoir compté :</div>
+    <div class="numin"><button id="dm">−</button><input id="dq" type="number" inputmode="numeric" min="0" value="${start}"><button id="dp">+</button></div>
+    <button class="go ok" id="dok">✔ Mon chiffre</button>
+    <button class="go" id="drc" style="background:var(--warn)">🔍 À recompter (garde son stock)</button>
+    ${dd || tick[k] ? `<button class="ghost" id="dclr">Effacer ma décision</button>` : ''}
+    <button class="ghost" id="dx">Fermer</button>`, () => {
+    const q = $('#dq');
+    $('#dm').onclick = () => { q.value = Math.max(0, (parseInt(q.value, 10) || 0) - 1); };
+    $('#dp').onclick = () => { q.value = (parseInt(q.value, 10) || 0) + 1; };
+    const done = () => { closeSheet(); render(); };
+    document.querySelectorAll('[data-from]').forEach(b => b.onclick = () => { const ci = +b.dataset.from; dec[k] = { qty: r.v[ci], from: cs[ci].by, barcode: r.bc, name: r.name || '' }; delete tick[k]; done(); });
+    $('#dok').onclick = () => { const v = parseInt(q.value, 10); if(!(v >= 0)) return toast('Tapez un nombre.'); dec[k] = { qty: v, now: true, barcode: r.bc, name: r.name || '' }; delete tick[k]; done(); };
+    $('#drc').onclick = () => { delete dec[k]; tick[k] = 1; done(); };
+    const c = $('#dclr'); if(c) c.onclick = () => { delete dec[k]; delete tick[k]; done(); };
+    $('#dx').onclick = closeSheet;
+  });
+}
+// 📷 Compter ici : chaque scan = +1 à MON comptage ; à la fin, mes chiffres remplacent ceux du personnel.
+function adminScan(gi){
+  const g = VAL.groups[gi]; if(!g) return;
+  const me = g.me || (g.me = {});   // k → { barcode, name, qty }
+  const add = raw => {
+    const code = aliasOf(String(raw || '').trim());
+    if(!/^\d{4,20}$/.test(code)){ beep(false); toast('Code illisible. Rescannez.'); return; }
+    const k = bkey(code);
+    if(!me[k]){ const r = groupRows(g).find(x => x.k === k); me[k] = { barcode: r ? r.bc : code, name: (r && r.name) || nameOf(code) || '', qty: 0 }; }
+    me[k].qty++; beep(true); draw();
+  };
+  const draw = () => {
+    const list = Object.keys(me);
+    openSheet(`<h3>📷 Mon comptage · ${esc(g.zone)} · ${esc(spotLabel(g.location, g.zone, g.spot))}</h3>
+      <div class="scanin"><input id="ms" inputmode="numeric" autocomplete="off" placeholder="Scannez un article"><button id="msok">OK</button><button class="cam" id="mscam" aria-label="Appareil photo">📷</button></div>
+      <div class="card" style="padding:4px 8px;margin-top:8px">${list.length ? list.map(k => `<div class="row"><div class="nm">${esc(me[k].name || 'Produit inconnu')}${bcHTML(me[k].barcode)}</div><div class="qty"><button data-mm="${esc(k)}">−</button><b>${me[k].qty}</b><button data-mp="${esc(k)}">+</button></div></div>`).join('') : '<p class="sub" style="text-align:center">Scannez chaque article de ce produit (1 scan = 1 article).</p>'}</div>
+      <button class="go ok" id="msdone">✔ Terminé (${list.length} produit(s))</button><button class="ghost" id="msx">Annuler</button>`, () => {
+      const inp = $('#ms');
+      inp.onkeydown = e => { if(e.key === 'Enter'){ e.preventDefault(); const v = inp.value; inp.value = ''; add(v); } };
+      $('#msok').onclick = () => { const v = inp.value; inp.value = ''; add(v); };
+      $('#mscam').onclick = () => openCamera(code => add(code), false);
+      document.querySelectorAll('[data-mm]').forEach(b => b.onclick = () => { const k = b.dataset.mm; me[k].qty = Math.max(0, me[k].qty - 1); draw(); });
+      document.querySelectorAll('[data-mp]').forEach(b => b.onclick = () => { me[b.dataset.mp].qty++; draw(); });
+      $('#msx').onclick = () => { g.me = {}; closeSheet(); };
+      $('#msdone').onclick = () => {
+        const dec = groupDec(g), tick = groupTicks(g);
+        Object.keys(me).forEach(k => { dec[k] = { qty: me[k].qty, now: true, barcode: me[k].barcode, name: me[k].name }; delete tick[k]; });
+        g.me = {}; closeSheet(); render();
+      };
+      setTimeout(() => inp.focus({ preventScroll: true }), 40);
+    });
+  };
+  draw();
+}
 function groupRows(g){
   const cs = g.counts.slice(-2);
   const keys = {}, name = {}, pic = {}, raw = {};
   cs.forEach(c => c.items.forEach(it => { const k = bkey(it.barcode); keys[k] = 1; name[k] = name[k] || it.name; raw[k] = raw[k] || it.barcode; if(it.photo) pic[k] = driveThumb(it.photo); }));
   if(g.check) (g.checkProducts || []).forEach(p => { const k = bkey(p.barcode); keys[k] = 1; name[k] = name[k] || p.name; raw[k] = raw[k] || p.barcode; });
   else Object.keys(g.now || {}).forEach(k => { keys[k] = 1; name[k] = name[k] || (g.names || {})[k]; });
+  Object.keys(g.dec || {}).forEach(k => { const d = g.dec[k]; keys[k] = 1; name[k] = name[k] || d.name; raw[k] = raw[k] || d.barcode; });
   const qty = (c, k) => c.items.filter(it => bkey(it.barcode) === k).reduce((a, it) => a + (Number(it.count) || 0), 0);
   return Object.keys(keys).sort((a, b2) => String(name[a] || a).localeCompare(String(name[b2] || b2))).map(k => {
     const v = cs.map(c => qty(c, k)), now = (g.now || {})[k] || 0;
@@ -656,7 +734,8 @@ function groupTicks(g){
   if(!g.tick){ g.tick = {}; groupRows(g).forEach(r => { if(r.diff || (r.now > 0 && r.v.every(x => x === 0))) g.tick[r.k] = 1; }); }
   return g.tick;
 }
-function concordGroups(){ return (VAL.groups || []).filter(g => { const cs = g.counts.slice(-2); return cs.length === 2 && cs[1].status === 'Concordant' && !cs.some(c => c.note) && !Object.keys(groupTicks(g)).length; }); }
+function groupDec(g){ return g.dec || (g.dec = {}); }
+function concordGroups(){ return (VAL.groups || []).filter(g => { const cs = g.counts.slice(-2); return cs.length === 2 && cs[1].status === 'Concordant' && !cs.some(c => c.note) && !Object.keys(groupTicks(g)).length && !Object.keys(groupDec(g)).length; }); }
 function bulkValidate(){
   const list = concordGroups(); if(!list.length || BULK.on) return;
   openSheet(`<h3>✔ Valider ${list.length} étagère(s) ?</h3><div class="sub">Seulement celles comptées 2 fois avec les mêmes chiffres. Le stock de chaque étagère sera mis à jour (ventes depuis déduites).</div><button class="go ok" id="bok">Oui, tout valider</button><button class="ghost" id="bx">Annuler</button>`, () => {
@@ -684,7 +763,8 @@ function bindVal(){
   const r = document.querySelector('[data-act="vre"]'); if(r) r.onclick = loadVal;
   const va = document.querySelector('[data-act="vall"]'); if(va) va.onclick = bulkValidate;
   if(BULK.on){ document.querySelectorAll('[data-keep],[data-rec]').forEach(b => b.disabled = true); return; }
-  document.querySelectorAll('[data-pc]').forEach(td => td.onclick = () => { const [gi, k] = td.dataset.pc.split('|'); const g = VAL.groups[+gi]; const r = g && groupRows(g).find(x => x.k === k); if(r) productCard(r.bc, r.name, r.src); });
+  document.querySelectorAll('[data-pc]').forEach(td => td.onclick = () => { if(BULK.on) return; const [gi, k] = td.dataset.pc.split('|'); decideCard(+gi, k); });
+  document.querySelectorAll('[data-me]').forEach(b => b.onclick = () => { if(!BULK.on) adminScan(+b.dataset.me); });
   document.querySelectorAll('[data-tk]').forEach(c => c.onchange = () => { const [gi, k] = c.dataset.tk.split('|'); const g = VAL.groups[+gi]; if(!g) return; const t = groupTicks(g); if(c.checked) t[k] = 1; else delete t[k]; render(); });
   document.querySelectorAll('[data-keep]').forEach(b => b.onclick = () => { const [gi, id] = b.dataset.keep.split('|'); decide(+gi, 'garder', id, b); });
   document.querySelectorAll('[data-rec]').forEach(b => b.onclick = () => decide(+b.dataset.rec, 'recompter', '', b));
@@ -693,14 +773,42 @@ async function decide(gi, decision, keepId, btn){
   const g = VAL.groups && VAL.groups[gi]; if(!g) return;
   btn.disabled = true; btn.textContent = '…';
   try {
-    const check = decision === 'garder' ? Object.keys(groupTicks(g)) : [];
-    if(check.length && !(DATA && DATA.checksOk)) throw new Error('Pour vérifier des produits, collez d’abord « LATEST - Code GS » et redéployez (Nouvelle version).');
-    const d = await post({ action:'staffCountDecide', by: user.name, userHash: user.hash, ids: g.counts.map(c => c.id), decision, keepId, check });
+    const decs = decision === 'garder' ? groupDec(g) : {};
+    const check = decision === 'garder' ? Object.keys(groupTicks(g)).filter(k => !decs[k]) : [];
+    const set = {}; Object.keys(decs).forEach(k => { const d = decs[k]; set[k] = { qty: d.qty, barcode: d.barcode, name: d.name, now: !!d.now, from: d.from || '' }; });
+    if((check.length || Object.keys(set).length) && !(DATA && DATA.checksOk)) throw new Error('Collez d’abord « LATEST - Code GS » et redéployez (Nouvelle version).');
+    const d = await post({ action:'staffCountDecide', by: user.name, userHash: user.hash, ids: g.counts.map(c => c.id), decision, keepId, check, set });
     if(!d || !d.success) throw new Error((d && d.error) || 'Échec');
     toast(decision === 'garder' ? '✔ Stock de l’étagère mis à jour' + (check.length ? ' · 🔍 ' + check.length + ' à vérifier demain' : '') : '↻ Étagère à recompter');
     VAL.groups.splice(gi, 1); render();
   } catch(e){ toast(/fetch|Network|Load failed/i.test(e.message) ? 'Pas de réseau. Réessayez.' : e.message); btn.disabled = false; render(); }
 }
+
+// ── 🎯 Précision des comptages (codes Admin) ────────────
+let ACC = { busy:false, err:'', days:7, list:null };
+async function loadAcc(days){
+  if(!user || !isAdmin()) return;
+  ACC.busy = true; ACC.err = ''; ACC.days = days || ACC.days; render();
+  try {
+    const d = await post({ action:'staffAccuracy', by: user.name, userHash: user.hash, days: ACC.days });
+    if(!d || !d.success) throw new Error((d && d.error) || 'Réponse invalide');
+    ACC.list = d.employees || [];
+  } catch(e){ ACC.err = /fetch|Network|Load failed/i.test(e.message) ? 'Pas de réseau.' : (/Unknown|Invalid/i.test(e.message) ? 'Collez « LATEST - Code GS » et redéployez.' : e.message); }
+  ACC.busy = false; render();
+}
+function accHTML(){
+  let h = `<div class="tabs">${[7, 30, 90].map(d => `<button data-ad="${d}" class="${ACC.days === d ? 'on' : ''}">${d} jours</button>`).join('')}</div>`;
+  if(ACC.busy) h += `<div class="notice ok">Chargement…</div>`;
+  if(ACC.err) h += `<div class="notice bad">${esc(ACC.err)}</div>`;
+  if(ACC.list && !ACC.list.length) h += `<p class="sub" style="text-align:center;margin:30px 0">Pas encore de comptage validé sur cette période.</p>`;
+  (ACC.list || []).forEach(e => {
+    const pct = e.judged ? Math.round(100 * (e.judged - e.errors) / e.judged) : 100;
+    h += `<div class="card"><div class="acc"><div><b style="font-size:19px">${esc(e.name)}</b><div class="sub">${e.judged} produit(s) jugé(s) · ${e.errors} erreur(s) · ${e.units} article(s) d’écart</div></div><div class="pct" style="color:var(${pct >= 95 ? '--ok' : pct >= 85 ? '--warn' : '--bad'})">${pct} %</div></div>
+      ${e.last.length ? `<div class="sub" style="margin-top:6px">Dernières erreurs :</div>` + e.last.map(x => `<div class="sub">• ${esc(x.name)} — compté ${x.counted}, retenu ${x.kept} <small>(${esc(locName(x.loc))} · ${esc(x.spot)})</small></div>`).join('') : ''}</div>`;
+  });
+  return h;
+}
+function bindAcc(){ document.querySelectorAll('[data-ad]').forEach(b => b.onclick = () => loadAcc(+b.dataset.ad)); }
 
 // ── 🆕 Produits inconnus (codes Admin) ──────────────────
 let UNK = { at: 0, items: null, busy: false, err: '' };
@@ -774,6 +882,7 @@ async function openCamera(onCode, once){
   let last = '', lastAt = 0;
   const hit = code => { const now = Date.now(); if(code === last && now - lastAt < 1800) return; last = code; lastAt = now;
     if(once){ closeCamera(); onCode(code); return; }
+    if(onCode){ onCode(code); const t2 = $('#camtxt'); if(t2) t2.textContent = '✔ ' + (nameOf(code) || code) + ' — suivant'; return; }
     addScan(code); const t = $('#camtxt'); if(t) t.textContent = '✔ ' + (nameOf(code) || code) + ' — suivant'; };
   try {
     if('BarcodeDetector' in window){
