@@ -208,6 +208,8 @@ let VAL = { busy:false, err:'', groups:null };
 // 8 déc. : étagères comptées sur ce téléphone { 'loc||spot': iso } (pour cocher avant que le Sheet réponde)
 let MYCOUNTS = lsj('es_mycounts', {});
 let LK = { bc:'', qty:1, busy:false, res:null, err:'' };     // 🔎 Le client demande
+let AK = { name:'', qty:1, dataUrl:'' };                      // 🙋 On ne l'a pas du tout
+let DM = { days:90, list:null, err:'', busy:false };           // 🙋 Demandes des clients (responsable)
 let RQ = { loc:'', zone:'', spots:[], note:'', due:'Aujourd’hui', busy:false, list:null, err:'' };   // 📋 Demander un comptage
 
 // ── zones (mêmes définitions que Stock1981, plans du Sheet compris) ──
@@ -340,6 +342,10 @@ async function flush(){
           if(/illisible/i.test(d.error)) QUEUE = QUEUE.filter(x => x !== o);
           else { if(!o.fail) toast('📷 Photo gardée sur le téléphone : ' + d.error); o.fail = d.error; }
         }
+      } else if(o.kind === 'ask'){
+        const d = await post({ action:'staffCustomerAsk', by: o.by, userHash: o.hash, opId: o.opId, location: o.location, name: o.name, qty: o.qty, dataUrl: o.dataUrl || '' });
+        if(d && d.success) QUEUE = QUEUE.filter(x => x !== o);
+        else if(d && d.error){ if(/Unknown action|Invalid/i.test(d.error)){ toast('Demande gardée sur le téléphone : le Sheet n’est pas encore à jour.'); break; } toast(d.error); QUEUE = QUEUE.filter(x => x !== o); }
       } else if(o.kind === 'count'){
         if(o.body.items.some(it => it.photo && !PHOTO_IDS[it.photo] && QUEUE.some(x => x.kind === 'photo' && x.lid === it.photo && !x.fail))) continue;
         const body = Object.assign({}, o.body, { items: o.body.items.map(it => Object.assign({}, it, { photo: it.photo ? (PHOTO_IDS[it.photo] || '') : '' })) });
@@ -380,6 +386,8 @@ function render(){
   else if(V.s === 'valider'){ t.innerHTML = '✅ À valider<small>Comptages du personnel</small>'; m.innerHTML = valHTML(); bindVal(); }
   else if(V.s === 'precision'){ t.innerHTML = '🎯 Précision<small>Comptages validés</small>'; m.innerHTML = accHTML(); bindAcc(); }
   else if(V.s === 'lookup'){ t.innerHTML = '🔎 Le client demande<small>' + esc(locName(curLoc())) + '</small>'; m.innerHTML = lookHTML(); bindLook(); }
+  else if(V.s === 'ask'){ t.innerHTML = '🙋 On ne l’a pas du tout<small>' + esc(locName(curLoc())) + '</small>'; m.innerHTML = askHTML(); bindAsk(); }
+  else if(V.s === 'demandes'){ t.innerHTML = '🙋 Demandes des clients<small>Ce que les clients veulent et qu’on n’a pas</small>'; m.innerHTML = dmHTML(); bindDm(); }
   else if(V.s === 'demander'){ t.innerHTML = '📋 Demander un comptage<small>Le personnel le voit en se connectant</small>'; m.innerHTML = rqHTML(); bindRq(); }
   else if(V.s === 'inconnus'){ t.innerHTML = '🆕 Produits inconnus<small>Scannés par le personnel</small>'; m.innerHTML = unkHTML(); bindUnk(); }
 }
@@ -411,7 +419,8 @@ function homeHTML(){
   if(rc.length){
     h += `<div class="sect">↻ À recompter</div><div class="grid">` + rc.map(r => `<button class="todo" data-rc="${esc(r.join('|'))}">${esc(r[1])}<small>${esc(locName(r[0]))} · ${esc(spotLabel(r[0], r[1], r[2]))}</small></button>`).join('') + `</div>`;
   }
-  if(canRequest()) h += `<div class="sect">Responsable</div><button class="big alt" data-act="demander"><span>📋</span><div>Demander un comptage<small>Une zone ou une étagère, pour aujourd’hui</small></div></button>`;
+  if(canRequest()) h += `<div class="sect">Responsable</div><button class="big alt" data-act="demander"><span>📋</span><div>Demander un comptage<small>Une zone ou une étagère, pour aujourd’hui</small></div></button>`
+    + `<button class="big alt" data-act="demandes"><span>🙋</span><div>Demandes des clients<small>Les plus demandés d’abord : quoi commander</small></div></button>`;
   if(isAdmin()){
     h += `<div class="sect">Admin</div><button class="big alt" data-act="valider"><span>✅</span><div>À valider<small>Garder un comptage ou faire recompter</small></div></button>`;
     h += `<button class="big alt" data-act="precision"><span>🎯</span><div>Précision des comptages<small>Qui compte juste, qui se trompe</small></div></button>`;
@@ -431,6 +440,7 @@ function bindHome(){
   document.querySelectorAll('[data-rq]').forEach(b => b.onclick = () => openReq(b.dataset.rq));
   document.querySelectorAll('[data-mz]').forEach(b => b.onclick = () => openZone(curLoc(), b.dataset.mz, { morning: 1 }));
   const lk = document.querySelector('[data-act="lookup"]'); if(lk) lk.onclick = () => { LK = { bc:'', qty:1, busy:false, res:null, err:'' }; go({ s:'lookup' }); };
+  const dm = document.querySelector('[data-act="demandes"]'); if(dm) dm.onclick = () => { go({ s:'demandes' }); loadDm(); };
   const dq = document.querySelector('[data-act="demander"]'); if(dq) dq.onclick = () => { RQ = Object.assign(RQ, { loc: curLoc(), zone:'', spots:[], note:'', err:'' }); go({ s:'demander' }); loadRqList(); };
   if(isAdmin() && online && Date.now() - UNK.at > 60000) loadUnk();
   document.querySelectorAll('[data-rc]').forEach(b => b.onclick = () => { const [loc, zone, spot] = b.dataset.rc.split('|'); startShelf({ loc, zone, spot }); });
@@ -1119,7 +1129,8 @@ function askRequests(){
 function lookHTML(){
   let h = `<div class="card"><b style="font-size:19px">Scannez le produit que le client veut</b>
     <div class="scanin" style="margin-top:10px"><input id="lscan" inputmode="numeric" autocomplete="off" placeholder="Code-barres"><button id="lok">OK</button><button class="cam" id="lcam" aria-label="Appareil photo">📷</button></div></div>`;
-  if(!LK.bc) return h + (online ? '' : `<div class="notice warn">Pas de réseau : la réponse viendra quand le réseau revient.</div>`);
+  if(!LK.bc) return h + (online ? '' : `<div class="notice warn">Pas de réseau : la réponse viendra quand le réseau revient.</div>`)
+    + `<div class="sect">Pas de code-barres à scanner ?</div><button class="big alt" data-act="ask"><span>🙋</span><div>On ne l’a pas du tout<small>Écrivez ce que le client veut</small></div></button>`;
   const nm = nameOf(LK.bc) || (LK.res && LK.res.name) || 'Produit ' + LK.bc;
   h += `<div class="last"><div class="pic">${imgTag(picOf({ barcode: LK.bc }), initials(nm, LK.bc))}</div><div class="nm">${esc(nm)}<small class="sub" style="display:block">${esc(LK.bc)}</small></div></div>`;
   if(!LK.res){
@@ -1131,8 +1142,8 @@ function lookHTML(){
   }
   const r = LK.res;
   if(r.answer === 'oui') h += `<div class="ans oui">✅ OUI<small>Il y en a ici${r.zones && r.zones.length ? ' · zone ' + esc(r.zones.join(', ')) : ''}</small></div>`;
-  else if(r.answer === 'ailleurs') h += `<div class="ans ailleurs">⚠️ PAS ASSEZ ICI<small>Il y en a ${r.other ? 'à ' + esc(locName(r.other)) : ''}${r.other && r.warehouse ? ' et ' : ''}${r.warehouse ? 'à l’entrepôt' : ''}${!r.other && !r.warehouse ? 'ailleurs, en tout' : ''}.<br>Dites au client qu’on peut le faire venir, et prévenez 1981.</small></div>`;
-  else h += `<div class="ans non">❌ NON<small>On n’en a pas. C’est noté comme demande du client.</small></div>`;
+  else if(r.answer === 'ailleurs') h += `<div class="ans ailleurs">⚠️ PAS ICI<small>Mais disponible ${r.other ? 'à ' + esc(locName(r.other)) : ''}${r.other && r.warehouse ? ' et ' : ''}${r.warehouse ? 'à l’entrepôt' : ''}${!r.other && !r.warehouse ? 'ailleurs, en tout' : ''}.<br>Dites au client qu’on peut le faire venir, et prévenez 1981.</small></div>`;
+  else h += `<div class="ans non">❌ NON<small>On n’en a pas. C’est noté pour la prochaine commande.</small></div>`;
   h += `<button class="go" id="lnext">Autre produit</button><button class="ghost" id="lhome">Terminé</button>`;
   return h;
 }
@@ -1157,6 +1168,7 @@ function bindLook(){
   };
   const n = $('#lnext'); if(n) n.onclick = () => { LK = { bc:'', qty:1, busy:false, res:null, err:'' }; render(); };
   const hm = $('#lhome'); if(hm) hm.onclick = () => history.back();
+  const ak = document.querySelector('[data-act="ask"]'); if(ak) ak.onclick = () => { AK = { name:'', qty:1, dataUrl:'' }; go({ s:'ask' }); };
   if(!LK.bc) setTimeout(() => inp.focus({ preventScroll: true }), 50);
 }
 
@@ -1223,6 +1235,78 @@ function bindRq(){
     catch(e){ toast(e.message); }
   });
 }
+
+
+// ── 🙋 On ne l'a pas du tout (pas de code-barres) ────────
+function askHTML(){
+  return `<div class="card"><b style="font-size:19px">Qu’est-ce que le client veut ?</b>
+      <div class="scanin" style="margin-top:10px"><input id="aname" maxlength="120" placeholder="ex. Crème Nivea bleue 400 ml" value="${esc(AK.name)}"></div>
+      <div class="sub" style="margin-top:6px">Marque, produit, taille si possible.</div></div>
+    <div class="sect">Combien ?</div><div class="card" style="display:flex;justify-content:center"><div class="qty">
+      <button data-aq="-1" aria-label="Moins">−</button><b style="font-size:34px;min-width:70px">${AK.qty}</b><button data-aq="1" aria-label="Plus">+</button></div></div>
+    <div class="sect">Photo (facultatif)</div>
+    ${AK.dataUrl ? `<div class="card" style="text-align:center"><img src="${AK.dataUrl}" alt="" style="max-width:100%;max-height:220px;border-radius:12px"></div>` : ''}
+    <button class="ghost" id="aphoto">📷 ${AK.dataUrl ? 'Reprendre la photo' : 'Prendre une photo (ex. le téléphone du client)'}</button>
+    <button class="go" id="asend">🙋 Noter la demande</button>`;
+}
+function bindAsk(){
+  const n = $('#aname'); n.oninput = () => { AK.name = n.value; };
+  document.querySelectorAll('[data-aq]').forEach(b => b.onclick = () => { AK.qty = Math.max(1, AK.qty + Number(b.dataset.aq)); render(); });
+  $('#aphoto').onclick = () => capturePhotoData(d => { AK.dataUrl = d; render(); });
+  $('#asend').onclick = () => {
+    if(!user) return lock();
+    const name = AK.name.trim();
+    if(name.length < 3){ beep(false); toast('Écrivez le nom du produit.'); n.focus(); return; }
+    QUEUE.push({ kind:'ask', opId: rid('ak'), location: curLoc(), name, qty: AK.qty, dataUrl: AK.dataUrl, by: user.name, hash: user.hash });
+    saveQueue(); AK = { name:'', qty:1, dataUrl:'' };
+    toast(online ? '✅ Demande notée. Merci !' : '✅ Gardée sur le téléphone, elle partira avec le réseau.');
+    flush(); history.back();
+  };
+  if(!AK.name) setTimeout(() => n.focus({ preventScroll: true }), 50);
+}
+// Photo réduite à 640 px → dataUrl (sans file d'envoi : elle part avec la demande).
+function capturePhotoData(cb){
+  const inp = $('#photoin'); inp.value = '';
+  inp.onchange = () => {
+    const f = inp.files && inp.files[0]; if(!f) return;
+    const img = new Image(), url = URL.createObjectURL(f);
+    img.onload = () => {
+      const s = Math.min(1, 640 / Math.max(img.width, img.height)), cv = document.createElement('canvas');
+      cv.width = Math.round(img.width * s); cv.height = Math.round(img.height * s);
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url);
+      cb(cv.toDataURL('image/jpeg', 0.72));
+    };
+    img.onerror = () => toast('Photo illisible. Réessayez.');
+    img.src = url;
+  };
+  inp.click();
+}
+
+// ── 🙋 Demandes des clients (responsable) ───────────────
+async function loadDm(){
+  if(!user) return;
+  DM.busy = true; DM.err = ''; if(V.s === 'demandes') render();
+  try { const d = await post({ action:'staffDemandList', by: user.name, userHash: user.hash, days: DM.days });
+    if(!d || !d.success) throw new Error((d && d.error) || 'Réponse invalide'); DM.list = d.list || []; }
+  catch(e){ DM.err = /Failed to fetch|NetworkError|Load failed/i.test(e.message || '') ? 'Pas de réseau.' : (/Unknown|action/i.test(e.message || '') ? 'Collez « LATEST - Code GS » et redéployez.' : e.message); }
+  DM.busy = false; if(V.s === 'demandes') render();
+}
+function dmHTML(){
+  let h = `<div class="chips">${[30, 90, 365].map(d => `<button data-dd="${d}" class="${DM.days === d ? 'on' : ''}">${d === 365 ? '1 an' : d + ' jours'}</button>`).join('')}</div>
+    <div class="sub">Les « NON » de « Le client demande » et les produits qu’on n’a jamais eus. Chaque demande compte aussi dans la liste du conteneur (colonne « Demandes clients »).</div>`;
+  if(DM.err) h += `<div class="notice warn" style="margin-top:10px">${esc(DM.err)}</div>`;
+  if(DM.busy && !DM.list) return h + `<p class="sub">Chargement…</p>`;
+  if(!DM.list || !DM.list.length) return h + `<p class="sub" style="margin-top:12px">Aucune demande sur cette période.</p>`;
+  h += `<div class="card" style="padding:4px 10px;margin-top:10px">` + DM.list.map(g => {
+    const src = g.barcode ? picOf({ barcode: g.barcode }) : '';
+    return `<div class="row"><div class="th">${imgTag(src, initials(g.name, g.barcode))}</div>
+      <div class="nm">${esc(g.name)}${g.notCarried ? ' <span style="font-size:11px;background:var(--warn-soft);color:var(--warn);padding:2px 6px;border-radius:99px">jamais eu</span>' : ''}
+        <small>${fmt(g.qty)} pièce(s) · ${esc(g.stores.join(', '))} · dernier ${esc(new Date(g.last).toLocaleDateString('fr-FR', { day:'numeric', month:'short' }))}${g.photo ? ` · <a href="${esc(g.photo)}" target="_blank" rel="noopener">photo</a>` : ''}</small></div>
+      <b style="font-size:24px;min-width:44px;text-align:right">${g.times}×</b></div>`;
+  }).join('') + `</div>`;
+  return h;
+}
+function bindDm(){ document.querySelectorAll('[data-dd]').forEach(b => b.onclick = () => { DM.days = Number(b.dataset.dd); DM.list = null; render(); loadDm(); }); }
 
 // ── démarrage ───────────────────────────────────────────
 (function start(){
