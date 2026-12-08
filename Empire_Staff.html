@@ -386,6 +386,7 @@ function render(){
   else if(V.s === 'valider'){ t.innerHTML = '✅ À valider<small>Comptages du personnel</small>'; m.innerHTML = valHTML(); bindVal(); }
   else if(V.s === 'precision'){ t.innerHTML = '🎯 Précision<small>Comptages validés</small>'; m.innerHTML = accHTML(); bindAcc(); }
   else if(V.s === 'lookup'){ t.innerHTML = '🔎 Le client demande<small>' + esc(locName(curLoc())) + '</small>'; m.innerHTML = lookHTML(); bindLook(); }
+  else if(V.s === 'verifs'){ t.innerHTML = '🔍 À vérifier<small>' + esc(locName(curLoc())) + '</small>'; m.innerHTML = verifsHTML(); bindVerifs(); }
   else if(V.s === 'ask'){ t.innerHTML = '🙋 On ne l’a pas du tout<small>' + esc(locName(curLoc())) + '</small>'; m.innerHTML = askHTML(); bindAsk(); }
   else if(V.s === 'demandes'){ t.innerHTML = '🙋 Demandes des clients<small>Ce que les clients veulent et qu’on n’a pas</small>'; m.innerHTML = dmHTML(); bindDm(); }
   else if(V.s === 'demander'){ t.innerHTML = '📋 Demander un comptage<small>Le personnel le voit en se connectant</small>'; m.innerHTML = rqHTML(); bindRq(); }
@@ -393,29 +394,31 @@ function render(){
 }
 function isAdmin(){ return user && user.role === 'Admin'; }
 function homeHTML(){
-  let h = '';
+  // 8 déc. (après-midi) : ordre = magasin → comptage du matin → demandes → « À vérifier » (une bannière) → le reste.
+  // Tout ce qui est à faire ne montre que le magasin choisi en haut.
+  let h = storeSwitch();
   if(!online) h += `<div class="notice warn">Pas de réseau : vous pouvez compter quand même. Tout part dès que le réseau revient.</div>`;
   if(C && (C.items.length || C.spot)) h += `<button class="big okc" data-act="resume"><span>⏯</span><div>Reprendre ${esc(C.zone)}<small>${esc(spotLabel(C.loc, C.zone, C.spot))} · ${C.items.length} produit(s) déjà scanné(s)</small></div></button>`;
-  // 5 déc. : produits à vérifier (choisis par l'Admin) — en premier, en rouge après le lendemain.
-  const ck = myChecks();
-  if(ck.length){
-    h += `<div class="sect">🔍 À vérifier d’abord</div><div class="grid">` + ck.map(c => `<button class="todo ${checkLate(c) ? 'late' : ''}" data-ck="${esc(c.id)}">${esc(c.zone)} · ${c.products.length} produit(s)<small>${esc(locName(c.location))} · ${esc(spotLabel(c.location, c.zone, c.spot))}${checkLate(c) ? ' · en retard' : ''}</small></button>`).join('') + `</div>`;
+  // 🌅 comptage du matin
+  const mz = morningZones(curLoc());
+  if(mz.length){
+    const nd = mz.filter(z => z.done).length;
+    h += `<div class="sect" style="margin-top:4px">🌅 Comptage du matin · ${nd}/${mz.length}</div><div class="grid">` + mz.map(z => `<button class="${z.done ? 'done' : 'todo'}" data-mz="${esc(z.c)}">${z.done ? '✓ ' : ''}${esc(z.c)}<small>${z.done ? 'Fait' : z.left + ' étagère(s)'}</small></button>`).join('') + `</div><div style="height:12px"></div>`;
   }
-  h = storeSwitch() + h;
-  // 8 déc. : 📋 comptages demandés par 1981 — tout en haut, en rouge.
+  // 📋 comptages demandés par 1981 — en rouge.
   myRequests().forEach(r => {
     const left = reqLeft(r);
     h += `<button class="big req" data-rq="${esc(r.id)}"><span>📋</span><div>Compter ${esc(r.zone)}<small>Demandé par ${esc(r.requestedBy)}${r.due ? ' · ' + esc(r.due) : ''} · ${left.length} étagère(s) à faire${r.note ? '<br>« ' + esc(r.note) + ' »' : ''}</small></div></button>`;
   });
-  // 🌅 comptage du matin : 4 zones par jour
-  const mz = morningZones(curLoc());
-  if(mz.length){
-    const nd = mz.filter(z => z.done).length;
-    h += `<div class="sect">🌅 Comptage du matin · ${nd}/${mz.length}</div><div class="grid">` + mz.map(z => `<button class="${z.done ? 'done' : 'todo'}" data-mz="${esc(z.c)}">${z.done ? '✓ ' : ''}${esc(z.c)}<small>${z.done ? 'Fait' : z.left + ' étagère(s)'}</small></button>`).join('') + `</div>`;
+  // 🔍 produits à vérifier (choisis par l'Admin) : une seule bannière, le détail à l'intérieur.
+  const ck = myChecks();
+  if(ck.length){
+    const late = ck.filter(checkLate).length, np = ck.reduce((a, c) => a + c.products.length, 0);
+    h += `<button class="big ${late ? 'req' : ''}" data-act="verifs" style="${late ? '' : 'background:var(--warn)'}"><span>🔍</span><div>À vérifier (${ck.length})<small>${np} produit(s) à recompter${late ? ' · ' + late + ' en retard' : ''}</small></div></button>`;
   }
   h += `<button class="big look" data-act="lookup" style="margin-top:14px"><span>🔎</span><div>Le client demande…<small>Est-ce qu’on l’a ? Scannez le produit</small></div></button>`;
   h += `<button class="big" data-act="count"><span>📦</span><div>Compter<small>Une étagère à la fois</small></div></button>`;
-  const rc = (DATA && DATA.recount) || [];
+  const rc = ((DATA && DATA.recount) || []).filter(r => r[0] === curLoc());
   if(rc.length){
     h += `<div class="sect">↻ À recompter</div><div class="grid">` + rc.map(r => `<button class="todo" data-rc="${esc(r.join('|'))}">${esc(r[1])}<small>${esc(locName(r[0]))} · ${esc(spotLabel(r[0], r[1], r[2]))}</small></button>`).join('') + `</div>`;
   }
@@ -440,6 +443,7 @@ function bindHome(){
   document.querySelectorAll('[data-rq]').forEach(b => b.onclick = () => openReq(b.dataset.rq));
   document.querySelectorAll('[data-mz]').forEach(b => b.onclick = () => openZone(curLoc(), b.dataset.mz, { morning: 1 }));
   const lk = document.querySelector('[data-act="lookup"]'); if(lk) lk.onclick = () => { LK = { bc:'', qty:1, busy:false, res:null, err:'' }; go({ s:'lookup' }); };
+  const vf = document.querySelector('[data-act="verifs"]'); if(vf) vf.onclick = () => go({ s:'verifs' });
   const dm = document.querySelector('[data-act="demandes"]'); if(dm) dm.onclick = () => { go({ s:'demandes' }); loadDm(); };
   const dq = document.querySelector('[data-act="demander"]'); if(dq) dq.onclick = () => { RQ = Object.assign(RQ, { loc: curLoc(), zone:'', spots:[], note:'', err:'' }); go({ s:'demander' }); loadRqList(); };
   if(isAdmin() && online && Date.now() - UNK.at > 60000) loadUnk();
@@ -447,7 +451,7 @@ function bindHome(){
   document.querySelectorAll('[data-ck]').forEach(b => b.onclick = () => { const c = myChecks().find(x => x.id === b.dataset.ck); if(c) startShelf({ loc: c.location, zone: c.zone, spot: c.spot, check: c.id, products: c.products }); });
   if(QUEUE.length && online) flush();
 }
-function myChecks(){ return ((DATA && DATA.checks) || []).filter(c => !user || (c.countedBy || []).indexOf(user.name) === -1); }
+function myChecks(){ return ((DATA && DATA.checks) || []).filter(c => c.location === curLoc() && (!user || (c.countedBy || []).indexOf(user.name) === -1)); }
 function checkLate(c){ const d = new Date(c.created); if(isNaN(d)) return false; const due = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 2); return Date.now() >= due.getTime(); }
 function askDrop(then){
   openSheet(`<h3>Un comptage n’est pas fini</h3><div class="sub">${esc(C.zone)} · ${esc(spotLabel(C.loc, C.zone, C.spot))} · ${C.items.length} produit(s)</div>
@@ -1237,6 +1241,20 @@ function bindRq(){
 }
 
 
+
+// ── 🔍 À vérifier : le détail derrière la bannière de l'accueil ──
+function verifsHTML(){
+  const ck = myChecks();
+  if(!ck.length) return `<div class="notice ok">Plus rien à vérifier ici. Merci !</div>`;
+  return `<div class="sub" style="margin-bottom:10px">Touchez une étagère, puis scannez seulement les produits montrés.</div>` + ck.map(c => {
+    const late = checkLate(c);
+    return `<button class="big alt" data-ck="${esc(c.id)}" style="${late ? 'border-color:var(--bad)' : 'border-color:var(--warn)'}"><span>🔍</span><div>${esc(c.zone)} · ${esc(spotLabel(c.location, c.zone, c.spot))}
+      <small>${c.products.length} produit(s)${late ? ' · <b style="color:var(--bad)">en retard</b>' : ''}<br>${esc(c.products.slice(0, 3).map(p => p.name || nameOf(p.barcode) || p.barcode).join(', '))}${c.products.length > 3 ? '…' : ''}</small></div></button>`;
+  }).join('');
+}
+function bindVerifs(){
+  document.querySelectorAll('[data-ck]').forEach(b => b.onclick = () => { const c = myChecks().find(x => x.id === b.dataset.ck); if(c) startShelf({ loc: c.location, zone: c.zone, spot: c.spot, check: c.id, products: c.products }); });
+}
 // ── 🙋 On ne l'a pas du tout (pas de code-barres) ────────
 function askHTML(){
   return `<div class="card"><b style="font-size:19px">Qu’est-ce que le client veut ?</b>
