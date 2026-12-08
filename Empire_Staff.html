@@ -1070,9 +1070,9 @@ function spotState(loc, spot){
   if(countedToday(loc, spot)) return 'done';
   return V.morning ? 'todo' : '';
 }
-// 4 zones par jour : celles comptées il y a le plus longtemps (jamais = d'abord), au hasard du jour si égalité.
+// 2 zones par jour (8 déc., réglable : MORNING_N) : celles comptées il y a le plus longtemps (jamais = d'abord), au hasard du jour si égalité.
 // Le Sheet donne la dernière date AVANT aujourd'hui : les 4 zones restent les mêmes toute la journée, sur tous les téléphones.
-const MORNING_N = 4;
+const MORNING_N = 2;
 function dayHash(str){ let h = 2166136261; for(let i = 0; i < str.length; i++){ h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
 function morningZones(loc){
   if(loc === 'Warehouse') return [];
