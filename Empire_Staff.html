@@ -55,6 +55,27 @@ main{padding:14px 14px calc(110px + env(safe-area-inset-bottom));max-width:640px
 .grid button{padding:16px 6px;border:2px solid var(--line);border-radius:14px;background:var(--surface);font-size:20px;font-weight:800;line-height:1.1}
 .grid button small{display:block;font-size:12px;font-weight:500;color:var(--muted);margin-top:4px}
 .grid button.todo{border-color:var(--warn);background:var(--warn-soft)}
+.grid button.done{border-color:var(--ok);background:var(--ok-soft);color:var(--ok)}
+.grid button.sel{border-color:var(--plum);background:var(--plum);color:#fff}
+.grid button.sel small{color:#fff}
+.big.req{background:var(--bad)}
+.big.look{background:var(--plum)}
+.storesw{display:flex;gap:6px;margin:0 0 12px}
+.storesw button{flex:1;padding:9px;border-radius:12px;border:2px solid var(--line);background:var(--surface);font-weight:800;font-size:15px}
+.storesw button.on{background:var(--plum);color:#fff;border-color:var(--plum)}
+.ans{border-radius:var(--r);padding:22px 16px;text-align:center;margin:12px 0;font-size:30px;font-weight:900}
+.ans small{display:block;font-size:17px;font-weight:600;margin-top:8px}
+.ans.oui{background:var(--ok-soft);color:var(--ok)}
+.ans.ailleurs{background:var(--warn-soft);color:var(--warn)}
+.ans.non{background:var(--bad-soft);color:var(--bad)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.chips button{padding:10px 14px;border-radius:99px;border:2px solid var(--line);background:var(--surface);font-weight:800;font-size:15px}
+.chips button.on{background:var(--plum);color:#fff;border-color:var(--plum)}
+.rq{display:flex;gap:10px;align-items:center;padding:10px 4px;border-bottom:1px solid var(--line)}
+.rq div{flex:1;min-width:0}
+.rq small{display:block;color:var(--muted)}
+.rq button{border:0;border-radius:10px;padding:8px 10px;background:var(--bad-soft);color:var(--bad);font-weight:800}
+
 .tabs{display:flex;gap:8px;margin:0 0 12px}
 .tabs button{flex:1;padding:12px;border-radius:12px;border:2px solid var(--line);background:var(--surface);font-weight:800}
 .tabs button.on{background:var(--plum);color:#fff;border-color:var(--plum)}
@@ -184,6 +205,10 @@ let V = { s:'home' };                        // écran : home | pick | count | v
 let online = navigator.onLine, sending = false;
 let LBL = lsj('lbl_cfg', null);
 let VAL = { busy:false, err:'', groups:null };
+// 8 déc. : étagères comptées sur ce téléphone { 'loc||spot': iso } (pour cocher avant que le Sheet réponde)
+let MYCOUNTS = lsj('es_mycounts', {});
+let LK = { bc:'', qty:1, busy:false, res:null, err:'' };     // 🔎 Le client demande
+let RQ = { loc:'', zone:'', spots:[], note:'', due:'Aujourd’hui', busy:false, list:null, err:'' };   // 📋 Demander un comptage
 
 // ── zones (mêmes définitions que Stock1981, plans du Sheet compris) ──
 function applySheetZones(layouts){
@@ -268,7 +293,8 @@ async function loadData(){
   try {
     const d = await api({ action:'getStaffData' });
     if(!d || !d.success) throw new Error((d && d.error) || 'Réponse invalide');
-    DATA = { names: d.names || {}, aliases: d.aliases || {}, images: d.images || {}, recount: d.recount || [], checks: d.checks || [], checksOk: Array.isArray(d.checks), generatedAt: d.generatedAt };
+    DATA = { names: d.names || {}, aliases: d.aliases || {}, images: d.images || {}, recount: d.recount || [], checks: d.checks || [], checksOk: Array.isArray(d.checks),
+      requests: d.requests || [], requestsOk: Array.isArray(d.requests), morning: d.morning || null, generatedAt: d.generatedAt };
     ls('es_cache', JSON.stringify(DATA)); online = true;
   } catch(e){ if(!/Failed to fetch|NetworkError|Load failed/i.test(e.message || '')) toast('Le Sheet ne répond pas comme prévu : collez « LATEST - Code GS » et redéployez.'); online = false; }
   render();
@@ -353,6 +379,8 @@ function render(){
   else if(V.s === 'count'){ t.innerHTML = C ? esc(C.zone) + ' · ' + esc(spotLabel(C.loc, C.zone, C.spot)) + '<small>' + esc(locName(C.loc)) + '</small>' : 'Compter'; m.innerHTML = countHTML(); bindCount(); }
   else if(V.s === 'valider'){ t.innerHTML = '✅ À valider<small>Comptages du personnel</small>'; m.innerHTML = valHTML(); bindVal(); }
   else if(V.s === 'precision'){ t.innerHTML = '🎯 Précision<small>Comptages validés</small>'; m.innerHTML = accHTML(); bindAcc(); }
+  else if(V.s === 'lookup'){ t.innerHTML = '🔎 Le client demande<small>' + esc(locName(curLoc())) + '</small>'; m.innerHTML = lookHTML(); bindLook(); }
+  else if(V.s === 'demander'){ t.innerHTML = '📋 Demander un comptage<small>Le personnel le voit en se connectant</small>'; m.innerHTML = rqHTML(); bindRq(); }
   else if(V.s === 'inconnus'){ t.innerHTML = '🆕 Produits inconnus<small>Scannés par le personnel</small>'; m.innerHTML = unkHTML(); bindUnk(); }
 }
 function isAdmin(){ return user && user.role === 'Admin'; }
@@ -365,11 +393,25 @@ function homeHTML(){
   if(ck.length){
     h += `<div class="sect">🔍 À vérifier d’abord</div><div class="grid">` + ck.map(c => `<button class="todo ${checkLate(c) ? 'late' : ''}" data-ck="${esc(c.id)}">${esc(c.zone)} · ${c.products.length} produit(s)<small>${esc(locName(c.location))} · ${esc(spotLabel(c.location, c.zone, c.spot))}${checkLate(c) ? ' · en retard' : ''}</small></button>`).join('') + `</div>`;
   }
+  h = storeSwitch() + h;
+  // 8 déc. : 📋 comptages demandés par 1981 — tout en haut, en rouge.
+  myRequests().forEach(r => {
+    const left = reqLeft(r);
+    h += `<button class="big req" data-rq="${esc(r.id)}"><span>📋</span><div>Compter ${esc(r.zone)}<small>Demandé par ${esc(r.requestedBy)}${r.due ? ' · ' + esc(r.due) : ''} · ${left.length} étagère(s) à faire${r.note ? '<br>« ' + esc(r.note) + ' »' : ''}</small></div></button>`;
+  });
+  // 🌅 comptage du matin : 4 zones par jour
+  const mz = morningZones(curLoc());
+  if(mz.length){
+    const nd = mz.filter(z => z.done).length;
+    h += `<div class="sect">🌅 Comptage du matin · ${nd}/${mz.length}</div><div class="grid">` + mz.map(z => `<button class="${z.done ? 'done' : 'todo'}" data-mz="${esc(z.c)}">${z.done ? '✓ ' : ''}${esc(z.c)}<small>${z.done ? 'Fait' : z.left + ' étagère(s)'}</small></button>`).join('') + `</div>`;
+  }
+  h += `<button class="big look" data-act="lookup" style="margin-top:14px"><span>🔎</span><div>Le client demande…<small>Est-ce qu’on l’a ? Scannez le produit</small></div></button>`;
   h += `<button class="big" data-act="count"><span>📦</span><div>Compter<small>Une étagère à la fois</small></div></button>`;
   const rc = (DATA && DATA.recount) || [];
   if(rc.length){
     h += `<div class="sect">↻ À recompter</div><div class="grid">` + rc.map(r => `<button class="todo" data-rc="${esc(r.join('|'))}">${esc(r[1])}<small>${esc(locName(r[0]))} · ${esc(spotLabel(r[0], r[1], r[2]))}</small></button>`).join('') + `</div>`;
   }
+  if(canRequest()) h += `<div class="sect">Responsable</div><button class="big alt" data-act="demander"><span>📋</span><div>Demander un comptage<small>Une zone ou une étagère, pour aujourd’hui</small></div></button>`;
   if(isAdmin()){
     h += `<div class="sect">Admin</div><button class="big alt" data-act="valider"><span>✅</span><div>À valider<small>Garder un comptage ou faire recompter</small></div></button>`;
     h += `<button class="big alt" data-act="precision"><span>🎯</span><div>Précision des comptages<small>Qui compte juste, qui se trompe</small></div></button>`;
@@ -385,6 +427,11 @@ function bindHome(){
   const v = document.querySelector('[data-act="valider"]'); if(v) v.onclick = () => { go({ s:'valider' }); loadVal(); };
   const pr = document.querySelector('[data-act="precision"]'); if(pr) pr.onclick = () => { go({ s:'precision' }); loadAcc(7); };
   const un = document.querySelector('[data-act="inconnus"]'); if(un) un.onclick = () => { go({ s:'inconnus' }); loadUnk(); };
+  bindStoreSwitch();
+  document.querySelectorAll('[data-rq]').forEach(b => b.onclick = () => openReq(b.dataset.rq));
+  document.querySelectorAll('[data-mz]').forEach(b => b.onclick = () => openZone(curLoc(), b.dataset.mz, { morning: 1 }));
+  const lk = document.querySelector('[data-act="lookup"]'); if(lk) lk.onclick = () => { LK = { bc:'', qty:1, busy:false, res:null, err:'' }; go({ s:'lookup' }); };
+  const dq = document.querySelector('[data-act="demander"]'); if(dq) dq.onclick = () => { RQ = Object.assign(RQ, { loc: curLoc(), zone:'', spots:[], note:'', err:'' }); go({ s:'demander' }); loadRqList(); };
   if(isAdmin() && online && Date.now() - UNK.at > 60000) loadUnk();
   document.querySelectorAll('[data-rc]').forEach(b => b.onclick = () => { const [loc, zone, spot] = b.dataset.rc.split('|'); startShelf({ loc, zone, spot }); });
   document.querySelectorAll('[data-ck]').forEach(b => b.onclick = () => { const c = myChecks().find(x => x.id === b.dataset.ck); if(c) startShelf({ loc: c.location, zone: c.zone, spot: c.spot, check: c.id, products: c.products }); });
@@ -411,7 +458,8 @@ function pickHTML(){
     const z = zoneList(loc).find(q => q.c === V.zone);
     const ph = zonePhoto(loc, V.zone);
     h += `<div class="shelfhead card">${ph ? `<img src="${esc(ph)}" alt="" onerror="this.remove()">` : ''}<div><b>Zone ${esc(V.zone)}</b><span class="sub">Touchez l’étagère</span></div></div>
-      <div class="grid">${zoneSpots(z).map(sp => `<button data-sp="${esc(sp.code)}">${esc(sp.code.replace(V.zone + '-', ''))}<small>${esc(sp.label)}</small></button>`).join('')}</div>
+      ${V.req ? `<div class="notice bad">📋 Comptage demandé : faites les étagères en orange.</div>` : V.morning ? `<div class="notice warn">🌅 Comptage du matin : faites les étagères en orange.</div>` : ''}
+      <div class="grid">${zoneSpots(z).map(sp => { const st = spotState(loc, sp.code); return `<button data-sp="${esc(sp.code)}" class="${st}">${st === 'done' ? '✓ ' : ''}${esc(sp.code.replace(V.zone + '-', ''))}<small>${esc(sp.label)}</small></button>`; }).join('')}</div>
       <button class="ghost" data-act="zones">‹ Autres zones</button>`;
   }
   return h;
@@ -440,6 +488,7 @@ function startShelf(sh){
   const same = C && C.loc === sh.loc && C.spot === sh.spot && (C.check || '') === (sh.check || '');
   if(C && C.items.length && !same) return askDrop(() => startShelf(sh));
   if(!same) C = { loc: sh.loc, zone: sh.zone, spot: sh.spot, items: [], startedAt: new Date().toISOString(), check: sh.check || '', products: sh.products || [] };
+  if(!same || sh.ctx) C.ctx = sh.ctx || (V.s === 'pick' && (V.req || V.morning) ? { req: V.req || '', morning: V.morning || 0 } : null);
   ls('es_loc', sh.loc); saveDraft();
   V = { s:'count' }; history.replaceState(V, ''); render(); window.scrollTo(0, 0);
 }
@@ -522,8 +571,10 @@ function finishShelf(){
       QUEUE.push({ kind:'count', body, by: user.name, hash: user.hash });
       if(DATA && DATA.recount && !C.check) DATA.recount = DATA.recount.filter(r => !(r[0] === C.loc && r[2] === C.spot));
       if(C.check && DATA && DATA.checks){ const c = DATA.checks.find(x => x.id === C.check); if(c){ c.countedBy = (c.countedBy || []).concat([user.name]); ls('es_cache', JSON.stringify(DATA)); } }
+      MYCOUNTS[body.location + '||' + body.spot] = body.at; ls('es_mycounts', JSON.stringify(MYCOUNTS));
+      const ctx = C.ctx || {};
       saveQueue(); C = null; saveDraft(); closeSheet();
-      V = { s:'pick', loc: body.location, zone: body.zone }; history.replaceState(V, ''); render();
+      V = Object.assign({ s:'pick', loc: body.location, zone: body.zone }, ctx); history.replaceState(V, ''); render();
       toast(online ? '✅ Envoyé. Scannez l’étagère suivante.' : '✅ Gardé sur le téléphone. Scannez l’étagère suivante.');
       flush();
     };
@@ -991,10 +1042,187 @@ function signIn(u, h){
   ls('es_auth', JSON.stringify({ name: u.name, at: lastActive, h })); ls('es_last_user', u.name);
   $('#lock').hidden = true;
   V = { s:'home' }; history.replaceState(V, ''); render();
-  loadData(); flush();
+  askRequests();                       // tout de suite avec ce qu'on a déjà…
+  loadData().then(() => askRequests()); flush();   // …et encore après la mise à jour, s'il y en a de nouvelles
 }
 ['pointerdown', 'keydown'].forEach(ev => window.addEventListener(ev, () => { if(user){ lastActive = Date.now(); ls('es_auth', JSON.stringify({ name: user.name, at: lastActive, h: user.hash })); } }, { passive: true }));
 setInterval(() => { if(user && Date.now() - lastActive > IDLE_MS && !(V.s === 'count' && C && C.items.length)) lock(); }, 30000);
+
+
+// ══ 8 déc. : magasin du téléphone, comptages demandés, comptage du matin, Le client demande ══
+function curLoc(){ const l = ls('es_loc'); return l === 'Store 2' || l === 'Store 1' || l === 'Warehouse' ? l : 'Store 1'; }
+function storeSwitch(){ return `<div class="storesw">${LOCS.filter(L => L.id !== 'Warehouse').map(L => `<button data-store="${esc(L.id)}" class="${L.id === curLoc() ? 'on' : ''}">${esc(L.name)}</button>`).join('')}</div>`; }
+function bindStoreSwitch(){ document.querySelectorAll('[data-store]').forEach(b => b.onclick = () => { ls('es_loc', b.dataset.store); render(); }); }
+function canRequest(){ return user && user.role !== 'Personnel' && user.role !== 'Formation'; }
+function todayStr(){ const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function localDay(iso){ const d = new Date(iso); if(isNaN(d)) return ''; return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function countedToday(loc, spot){
+  const m = DATA && DATA.morning;
+  if(m && m.today === todayStr() && m.countedToday && m.countedToday[loc] && m.countedToday[loc][spot]) return true;
+  const mine = MYCOUNTS[loc + '||' + spot]; return !!mine && localDay(mine) === todayStr();
+}
+function countedSince(loc, spot, iso){ const mine = MYCOUNTS[loc + '||' + spot]; return !!mine && new Date(mine).getTime() >= new Date(iso).getTime(); }
+function reqLeft(r){ return (r.spots || []).filter(sp => (r.done || []).indexOf(sp) === -1 && !countedSince(r.location, sp, r.created)); }
+function myRequests(){ return ((DATA && DATA.requests) || []).filter(r => r.location === curLoc() && reqLeft(r).length); }
+function spotState(loc, spot){
+  if(V.req){ const r = ((DATA && DATA.requests) || []).find(x => x.id === V.req);
+    if(r && (r.spots || []).indexOf(spot) !== -1) return reqLeft(r).indexOf(spot) === -1 ? 'done' : 'todo'; }
+  if(countedToday(loc, spot)) return 'done';
+  return V.morning ? 'todo' : '';
+}
+// 4 zones par jour : celles comptées il y a le plus longtemps (jamais = d'abord), au hasard du jour si égalité.
+// Le Sheet donne la dernière date AVANT aujourd'hui : les 4 zones restent les mêmes toute la journée, sur tous les téléphones.
+const MORNING_N = 4;
+function dayHash(str){ let h = 2166136261; for(let i = 0; i < str.length; i++){ h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+function morningZones(loc){
+  if(loc === 'Warehouse') return [];
+  const m = DATA && DATA.morning, last = (m && m.lastBefore && m.lastBefore[loc]) || {}, day = (m && m.today) || todayStr();
+  const zs = zoneList(loc).map(z => {
+    const sps = zoneSpots(z).map(s => s.code);
+    const oldest = sps.reduce((a, sp) => { const d = last[sp] || ''; return a === null || d < a ? d : a; }, null) || '';
+    const left = sps.filter(sp => !countedToday(loc, sp)).length;
+    return { c: z.c, oldest, left, done: sps.length > 0 && left === 0, h: dayHash(day + '|' + loc + '|' + z.c) };
+  });
+  zs.sort((a, b) => a.oldest < b.oldest ? -1 : a.oldest > b.oldest ? 1 : a.h - b.h);
+  return zs.slice(0, MORNING_N);
+}
+function openZone(loc, zone, ctx){
+  const z = zoneList(loc).find(q => q.c === zone); if(!z) return toast('Zone inconnue sur ce téléphone.');
+  const sps = zoneSpots(z);
+  if(sps.length === 1) return startShelf({ loc, zone, spot: sps[0].code, ctx });
+  ls('es_loc', loc); go(Object.assign({ s:'pick', loc, zone }, ctx || {}));
+}
+function openReq(id){
+  const r = ((DATA && DATA.requests) || []).find(x => x.id === id); if(!r) return;
+  const left = reqLeft(r);
+  if(left.length === 1) return startShelf({ loc: r.location, zone: r.zone, spot: left[0], ctx: { req: r.id } });
+  ls('es_loc', r.location); go({ s:'pick', loc: r.location, zone: r.zone, req: r.id });
+}
+// À la connexion : s'il y a des comptages demandés pour ce magasin, on les montre tout de suite.
+let ASKED = '';
+function askRequests(){
+  if(!user || V.s !== 'home' || !$('#lock').hidden) return;
+  const list = myRequests(); if(!list.length) return;
+  const key = user.name + '|' + list.map(r => r.id).join(',');
+  if(ASKED === key) return; ASKED = key;
+  openSheet(`<h3>📋 On vous demande de compter</h3><div class="sub">${esc(locName(curLoc()))}</div>` +
+    list.map(r => `<div class="card" style="margin-top:10px"><b style="font-size:22px">Zone ${esc(r.zone)}</b>
+      <div class="sub">${reqLeft(r).length} étagère(s) · demandé par ${esc(r.requestedBy)}${r.due ? ' · ' + esc(r.due) : ''}</div>
+      ${r.note ? `<div style="margin-top:6px;font-weight:700">« ${esc(r.note)} »</div>` : ''}</div>`).join('') +
+    `<button class="go bad" id="rqgo">Commencer maintenant</button><button class="ghost" id="rqlater">Plus tard</button>`, () => {
+    $('#rqgo').onclick = () => { closeSheet(); openReq(list[0].id); };
+    $('#rqlater').onclick = closeSheet;
+  });
+}
+
+// ── 🔎 Le client demande ────────────────────────────────
+function lookHTML(){
+  let h = `<div class="card"><b style="font-size:19px">Scannez le produit que le client veut</b>
+    <div class="scanin" style="margin-top:10px"><input id="lscan" inputmode="numeric" autocomplete="off" placeholder="Code-barres"><button id="lok">OK</button><button class="cam" id="lcam" aria-label="Appareil photo">📷</button></div></div>`;
+  if(!LK.bc) return h + (online ? '' : `<div class="notice warn">Pas de réseau : la réponse viendra quand le réseau revient.</div>`);
+  const nm = nameOf(LK.bc) || (LK.res && LK.res.name) || 'Produit ' + LK.bc;
+  h += `<div class="last"><div class="pic">${imgTag(picOf({ barcode: LK.bc }), initials(nm, LK.bc))}</div><div class="nm">${esc(nm)}<small class="sub" style="display:block">${esc(LK.bc)}</small></div></div>`;
+  if(!LK.res){
+    h += `<div class="sect">Combien le client en veut ?</div><div class="card" style="display:flex;justify-content:center"><div class="qty">
+      <button data-q="-1" aria-label="Moins">−</button><b style="font-size:34px;min-width:70px">${LK.qty}</b><button data-q="1" aria-label="Plus">+</button></div></div>
+      ${LK.err ? `<div class="notice bad">${esc(LK.err)}</div>` : ''}
+      <button class="go" id="lgo" ${LK.busy ? 'disabled' : ''}>${LK.busy ? 'Je regarde…' : 'Est-ce qu’on l’a ?'}</button>`;
+    return h;
+  }
+  const r = LK.res;
+  if(r.answer === 'oui') h += `<div class="ans oui">✅ OUI<small>Il y en a ici${r.zones && r.zones.length ? ' · zone ' + esc(r.zones.join(', ')) : ''}</small></div>`;
+  else if(r.answer === 'ailleurs') h += `<div class="ans ailleurs">⚠️ PAS ASSEZ ICI<small>Il y en a ${r.other ? 'à ' + esc(locName(r.other)) : ''}${r.other && r.warehouse ? ' et ' : ''}${r.warehouse ? 'à l’entrepôt' : ''}${!r.other && !r.warehouse ? 'ailleurs, en tout' : ''}.<br>Dites au client qu’on peut le faire venir, et prévenez 1981.</small></div>`;
+  else h += `<div class="ans non">❌ NON<small>On n’en a pas. C’est noté comme demande du client.</small></div>`;
+  h += `<button class="go" id="lnext">Autre produit</button><button class="ghost" id="lhome">Terminé</button>`;
+  return h;
+}
+function bindLook(){
+  const inp = $('#lscan');
+  const take = raw => { raw = String(raw || '').trim(); if(!raw) return;
+    if(!/^\d{4,14}$/.test(raw)){ beep(false); toast(parseShelf(raw) ? 'C’est une étiquette d’étagère. Scannez le produit.' : 'Code illisible : vérifiez la langue du clavier et rescannez.'); return; }
+    beep(true); LK = { bc: aliasOf(raw), qty: 1, busy:false, res:null, err:'' }; render(); };
+  inp.onkeydown = e => { if(e.key === 'Enter'){ e.preventDefault(); const v = inp.value; inp.value = ''; take(v); } };
+  $('#lok').onclick = () => { const v = inp.value; inp.value = ''; take(v); };
+  $('#lcam').onclick = () => openCamera(code => take(code), true);
+  document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { LK.qty = Math.max(1, LK.qty + Number(b.dataset.q)); render(); });
+  const g = $('#lgo'); if(g) g.onclick = async () => {
+    if(!user) return lock();
+    LK.busy = true; LK.err = ''; render();
+    try {
+      const d = await post({ action:'staffLookup', by: user.name, userHash: user.hash, location: curLoc(), barcode: LK.bc, qty: LK.qty });
+      if(!d || !d.success) throw new Error((d && d.error) || 'Réponse invalide');
+      LK.res = d; online = true;
+    } catch(e){ LK.err = /Failed to fetch|NetworkError|Load failed/i.test(e.message || '') ? 'Pas de réseau. Réessayez dans un moment, ou appelez 1981.' : (/Unknown|action/i.test(e.message || '') ? 'Le Sheet n’est pas à jour : collez « LATEST - Code GS » et redéployez.' : e.message); }
+    LK.busy = false; render();
+  };
+  const n = $('#lnext'); if(n) n.onclick = () => { LK = { bc:'', qty:1, busy:false, res:null, err:'' }; render(); };
+  const hm = $('#lhome'); if(hm) hm.onclick = () => history.back();
+  if(!LK.bc) setTimeout(() => inp.focus({ preventScroll: true }), 50);
+}
+
+// ── 📋 Demander un comptage (responsable) ───────────────
+const DUES = ['Aujourd’hui', 'Avant 12 h', 'Demain', 'Pas pressé'];
+async function loadRqList(){
+  if(!URL_ || !KEY) return;
+  try { const d = await api({ action:'getStaffRequests' }); if(d && d.success){ RQ.list = d.requests || []; RQ.err = ''; } else RQ.err = (d && d.error) || 'Réponse invalide'; }
+  catch(e){ RQ.err = 'Pas de réseau.'; }
+  if(V.s === 'demander') render();
+}
+function rqHTML(){
+  const loc = RQ.loc || curLoc();
+  let h = `<div class="tabs">${LOCS.filter(L => zoneList(L.id).length).map(L => `<button data-rl="${esc(L.id)}" class="${L.id === loc ? 'on' : ''}">${esc(L.name)}</button>`).join('')}</div>`;
+  if(!RQ.zone){
+    h += `<div class="sect">Quelle zone ?</div><div class="grid">${zoneList(loc).map(z => `<button data-rz="${esc(z.c)}">${esc(z.c)}${z.k ? `<small>${esc(z.k)}</small>` : ''}</button>`).join('')}</div>`;
+  } else {
+    const z = zoneList(loc).find(q => q.c === RQ.zone), sps = zoneSpots(z);
+    h += `<div class="card shelfhead">${zonePhoto(loc, RQ.zone) ? `<img src="${esc(zonePhoto(loc, RQ.zone))}" alt="" onerror="this.remove()">` : ''}<div><b>Zone ${esc(RQ.zone)}</b><span class="sub">${RQ.spots.length === sps.length ? 'Toute la zone' : RQ.spots.length + ' étagère(s) choisie(s)'}</span></div></div>
+      ${sps.length > 1 ? `<div class="sect">Quelles étagères ? (touchez pour enlever)</div><div class="grid">${sps.map(sp => `<button data-rs="${esc(sp.code)}" class="${RQ.spots.indexOf(sp.code) !== -1 ? 'sel' : ''}">${esc(sp.code.replace(RQ.zone + '-', ''))}<small>${esc(sp.label)}</small></button>`).join('')}</div>
+      <div class="chips"><button data-rall="1">Toute la zone</button><button data-rall="0">Aucune</button></div>` : ''}
+      <div class="sect">Pour quand ?</div><div class="chips">${DUES.map(d => `<button data-rd="${esc(d)}" class="${RQ.due === d ? 'on' : ''}">${esc(d)}</button>`).join('')}</div>
+      <div class="sect">Note (facultatif)</div><div class="scanin"><input id="rnote" maxlength="200" placeholder="ex. vérifier les rouges à lèvres" value="${esc(RQ.note)}"></div>
+      <button class="go bad" id="rsend" ${RQ.busy || !RQ.spots.length ? 'disabled' : ''}>${RQ.busy ? 'Envoi…' : '📋 Envoyer la demande'}</button>
+      <button class="ghost" id="rback">‹ Autre zone</button>`;
+  }
+  h += `<div class="sect">Demandes des 14 derniers jours</div>`;
+  if(RQ.err) h += `<div class="notice warn">${esc(RQ.err)}</div>`;
+  if(!RQ.list) h += `<p class="sub">Chargement…</p>`;
+  else if(!RQ.list.length) h += `<p class="sub">Aucune demande.</p>`;
+  else h += `<div class="card" style="padding:6px 10px">` + RQ.list.slice().reverse().map(r => {
+    const open = r.status === 'Demandé' || r.status === 'En cours';
+    const ic = r.status === 'Fait' ? '✅' : r.status === 'Annulé' ? '⛔' : r.status === 'En cours' ? '⏳' : '📋';
+    return `<div class="rq"><span style="font-size:24px">${ic}</span><div><b>${esc(locName(r.location))} · ${esc(r.zone)}</b> — ${esc(r.status)} ${(r.done || []).length}/${(r.spots || []).length}
+      <small>${esc(new Date(r.created).toLocaleString('fr-FR', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' }))} · par ${esc(r.requestedBy)}${r.due ? ' · ' + esc(r.due) : ''}${r.by && r.by.length ? ' · compté par ' + esc(r.by.join(', ')) : ''}${r.note ? ' · « ' + esc(r.note) + ' »' : ''}</small></div>
+      ${open ? `<button data-rc="${esc(r.id)}">Annuler</button>` : ''}</div>`;
+  }).join('') + `</div>`;
+  return h;
+}
+function bindRq(){
+  const loc = RQ.loc || curLoc();
+  document.querySelectorAll('[data-rl]').forEach(b => b.onclick = () => { RQ.loc = b.dataset.rl; RQ.zone = ''; RQ.spots = []; render(); });
+  document.querySelectorAll('[data-rz]').forEach(b => b.onclick = () => { const z = zoneList(loc).find(q => q.c === b.dataset.rz); RQ.zone = z.c; RQ.spots = zoneSpots(z).map(s => s.code); render(); window.scrollTo(0, 0); });
+  document.querySelectorAll('[data-rs]').forEach(b => b.onclick = () => { const c = b.dataset.rs, i = RQ.spots.indexOf(c); if(i === -1) RQ.spots.push(c); else RQ.spots.splice(i, 1); render(); });
+  document.querySelectorAll('[data-rall]').forEach(b => b.onclick = () => { const z = zoneList(loc).find(q => q.c === RQ.zone); RQ.spots = b.dataset.rall === '1' ? zoneSpots(z).map(s => s.code) : []; render(); });
+  document.querySelectorAll('[data-rd]').forEach(b => b.onclick = () => { RQ.note = ($('#rnote') || {}).value || RQ.note; RQ.due = b.dataset.rd; render(); });
+  const nt = $('#rnote'); if(nt) nt.oninput = () => { RQ.note = nt.value; };
+  const bk = $('#rback'); if(bk) bk.onclick = () => { RQ.zone = ''; RQ.spots = []; render(); };
+  const sd = $('#rsend'); if(sd) sd.onclick = async () => {
+    if(!user) return lock();
+    RQ.busy = true; render();
+    try {
+      const d = await post({ action:'staffRequestCount', by: user.name, userHash: user.hash, opId: rid('rq'), location: loc, zone: RQ.zone, spots: RQ.spots, note: RQ.note.trim(), due: RQ.due });
+      if(!d || !d.success) throw new Error((d && d.error) || 'Réponse invalide');
+      toast('✅ Demande envoyée : ' + locName(loc) + ' · ' + RQ.zone);
+      RQ.zone = ''; RQ.spots = []; RQ.note = '';
+      loadRqList(); loadData();
+    } catch(e){ toast(/Failed to fetch|NetworkError|Load failed/i.test(e.message || '') ? 'Pas de réseau : la demande n’est pas partie.' : (/Unknown|action/i.test(e.message || '') ? 'Collez « LATEST - Code GS » et redéployez.' : e.message)); }
+    RQ.busy = false; render();
+  };
+  document.querySelectorAll('[data-rc]').forEach(b => b.onclick = async () => {
+    if(b.dataset.sure !== '1'){ b.dataset.sure = '1'; b.textContent = 'Sûr ?'; return; }
+    try { const d = await post({ action:'staffRequestCancel', by: user.name, userHash: user.hash, id: b.dataset.rc }); if(!d || !d.success) throw new Error((d && d.error) || 'Erreur'); toast('Demande annulée.'); loadRqList(); loadData(); }
+    catch(e){ toast(e.message); }
+  });
+}
 
 // ── démarrage ───────────────────────────────────────────
 (function start(){

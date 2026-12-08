@@ -66,7 +66,7 @@ main{max-width:880px;margin:0 auto;padding:16px max(16px,env(safe-area-inset-rig
 .tool b{font-size:12px;line-height:1.15}
 .tool small{font-size:10px;color:var(--muted);line-height:1.15;max-height:2.3em;overflow:hidden}
 .tool .dot{position:absolute;top:5px;right:5px;background:var(--bad);color:#fff;font-size:10px;font-weight:700;border-radius:99px;padding:1px 6px}
-.zact{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:0 0 12px}
+.zact{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:0 0 12px}
 .zact button{display:flex;flex-direction:column;align-items:center;gap:2px;border:1.5px solid var(--brand);background:var(--brand-soft);border-radius:12px;padding:10px 4px;font:inherit;font-size:12px;font-weight:700;color:var(--ink);cursor:pointer}
 .zact button span{font-size:20px}
 .pbox.empty{background:repeating-linear-gradient(135deg,rgba(120,120,120,.35) 0 6px,rgba(120,120,120,.12) 6px 12px)!important;border-color:#777!important}
@@ -876,7 +876,7 @@ function zoneHTML(loc, zone, tab){
   const rows = rowsAt(loc, zone).filter(r => r[4] !== 0).sort((a, b) => b[4] - a[4]);
   const t = totals(rows);
   const ph = zone === UNPLACED ? '' : photoFor(loc, zone);
-  let h = (zone !== UNPLACED && !z.b ? `<div class="zact"><button data-act="zadd"><span>➕</span>Ajouter</button><button data-act="zcount"><span>🔢</span>Compter</button><button data-act="zmove"><span>↔</span>Déplacer</button><button data-act="zempty"><span>∅</span>Vide</button></div>` : '') + (zone === UNPLACED || z.b ? '' : photoHTML(loc, zone, z)) + `
+  let h = (zone !== UNPLACED && !z.b ? `<div class="zact"><button data-act="zadd"><span>➕</span>Ajouter</button><button data-act="zcount"><span>🔢</span>Compter</button><button data-act="zmove"><span>↔</span>Déplacer</button><button data-act="zempty"><span>∅</span>Vide</button><button data-act="zreq"><span>📋</span>Demander</button></div>` : '') + (zone === UNPLACED || z.b ? '' : photoHTML(loc, zone, z)) + `
     <div class="zhead"><h2>${z.b ? '📦 ' + esc(z.k || zone) : esc(zone)}</h2><p>${z.b ? 'Boîte' + (z.g && z.g !== 'Boîtes' ? ' · ' + esc(z.g.replace(/^Boîtes · /, '')) : '') : esc(z.k || z.g || '')}</p></div>
     ${z.b ? boxZoneActions(loc, zone) : ''}
     ${meIsAdmin() && zone !== UNPLACED && !z.b ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:-4px 0 12px"><button class="cbtn alt" data-act="medit">✏ Modifier la zone</button><button class="cbtn alt" data-act="zphoto">📷 Nouvelle photo</button>${ph && traceFor(loc, zone) ? '<button class="cbtn alt" data-act="mboxes">✏ Ajuster les cases</button>' : ''}</div>` : ''}
@@ -920,6 +920,7 @@ function bindMain(){
   const zc = document.querySelector('[data-act="zcount"]'); if(zc) zc.onclick = () => zonePickSpot('count');
   const zm = document.querySelector('[data-act="zmove"]'); if(zm) zm.onclick = () => zoneMovePick(VIEW.loc, VIEW.zone);
   const ze = document.querySelector('[data-act="zempty"]'); if(ze) ze.onclick = () => zoneEmptyPick(VIEW.loc, VIEW.zone);
+  const zr = document.querySelector('[data-act="zreq"]'); if(zr) zr.onclick = () => zoneRequestCount(VIEW.loc, VIEW.zone);
   const zp = document.querySelector('[data-act="zphoto"]'); if(zp) zp.onclick = () => zonePhotoTake(VIEW.loc, VIEW.zone);
   const off = document.querySelector('[data-act="offline"]'); if(off) off.onclick = () => offlinePrep(true);
   document.querySelectorAll('[data-boxmark]').forEach(b => b.onclick = () => boxMark(b.dataset.bloc || VIEW.loc, VIEW.zone, b.dataset.boxmark));
@@ -2779,6 +2780,41 @@ function zonePickSpot(mode){
   $('#sheet').querySelectorAll('[data-pk]').forEach(b => b.onclick = () => { closeSheet(); mode === 'add' ? spotAdd(loc, zone, b.dataset.pk) : startCount(loc, zone, b.dataset.pk); });
   const nos = $('#pknos'); if(nos) nos.onclick = () => { closeSheet(); openAdd(loc, zone); };
   $('#pkx').onclick = closeSheet;
+}
+// 📋 DEMANDER UN COMPTAGE (8 Dec 2026) — the request goes to Empire Staff: it shows up at once
+// to whoever signs in at that store. Progress: Empire Staff → 📋 Demander un comptage.
+function zoneRequestCount(loc, zone){
+  if(!user) return lock();
+  const z = zoneList(loc).find(x => x.c === zone) || { c: zone, s:'' };
+  const spots = zoneSpots(z);
+  const R = { sel: spots.map(s => s.code), due: 'Aujourd’hui', busy: false };
+  const DUES = ['Aujourd’hui', 'Avant 12 h', 'Demain', 'Pas pressé'];
+  const draw = () => {
+    openSheet(`<h3>📋 Demander un comptage · ${esc(zone)}</h3><div class="sub">${esc(locName(loc))} · le personnel le voit dans Empire Staff dès qu’il se connecte.</div>
+      ${spots.length > 1 ? `<div class="sub" style="margin-top:10px">Étagères (${R.sel.length}/${spots.length})</div><div class="chips" style="margin-top:6px">${spots.map(sp => `<button data-rs="${esc(sp.code)}" aria-pressed="${R.sel.indexOf(sp.code) !== -1}">${esc(sp.code.replace(zone + '-', ''))}</button>`).join('')}</div>
+      <div class="chips" style="margin-top:6px"><button data-rall="1">Toute la zone</button><button data-rall="0">Aucune</button></div>` : ''}
+      <div class="sub" style="margin-top:12px">Pour quand ?</div><div class="chips" style="margin-top:6px">${DUES.map(d => `<button data-rd="${esc(d)}" aria-pressed="${R.due === d}">${esc(d)}</button>`).join('')}</div>
+      <div class="sub" style="margin-top:12px">Note (facultatif)</div><input id="rqnote" maxlength="200" placeholder="ex. vérifier les rouges à lèvres" style="width:100%;margin-top:6px;padding:12px;border-radius:10px;border:1px solid var(--line);font:inherit" value="${esc(R.note || '')}">
+      <button class="go" id="rqsend" ${R.busy || !R.sel.length ? 'disabled' : ''}>${R.busy ? 'Envoi…' : '📋 Envoyer la demande'}</button><button class="ghost" id="rqx">Annuler</button>`);
+    const sh = $('#sheet');
+    const keep = () => { const n = $('#rqnote'); if(n) R.note = n.value; };
+    sh.querySelectorAll('[data-rs]').forEach(b => b.onclick = () => { keep(); const c = b.dataset.rs, i = R.sel.indexOf(c); if(i === -1) R.sel.push(c); else R.sel.splice(i, 1); draw(); });
+    sh.querySelectorAll('[data-rall]').forEach(b => b.onclick = () => { keep(); R.sel = b.dataset.rall === '1' ? spots.map(s => s.code) : []; draw(); });
+    sh.querySelectorAll('[data-rd]').forEach(b => b.onclick = () => { keep(); R.due = b.dataset.rd; draw(); });
+    $('#rqx').onclick = closeSheet;
+    $('#rqsend').onclick = async () => {
+      keep(); R.busy = true; draw();
+      try {
+        const d = await post({ action:'staffRequestCount', by: user.name, userHash: user.hash, opId: rid('rq'), location: loc, zone, spots: spots.map(s => s.code).filter(c => R.sel.indexOf(c) !== -1), note: String(R.note || '').trim(), due: R.due });
+        if(!d || !d.success) throw new Error((d && d.error) || 'Réponse invalide');
+        closeSheet(); toast('✅ Demande envoyée au personnel : ' + zone);
+      } catch(e){
+        R.busy = false; draw();
+        toast(/Failed to fetch|NetworkError|Load failed/i.test(e.message || '') ? 'Pas de réseau : la demande n’est pas partie.' : (/Unknown|action/i.test(e.message || '') ? 'Collez « LATEST - Code GS » et redéployez.' : e.message));
+      }
+    };
+  };
+  draw();
 }
 // ➕ Ajouter sur une étagère : a count that starts from what the shelf already holds
 // 🔁 REMPLIR UNE ÉTAGÈRE (6 Nov 2026). Starts from what is on the shelf NOW
