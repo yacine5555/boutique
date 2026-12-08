@@ -68,6 +68,17 @@ main{padding:14px 14px calc(110px + env(safe-area-inset-bottom));max-width:640px
 .ans.oui{background:var(--ok-soft);color:var(--ok)}
 .ans.ailleurs{background:var(--warn-soft);color:var(--warn)}
 .ans.non{background:var(--bad-soft);color:var(--bad)}
+.big.sos{background:#c3262f}
+.cl{display:flex;gap:10px;align-items:center;padding:10px 6px;border-bottom:1px solid var(--line)}
+.cl .th{width:64px;height:64px;flex:none;border-radius:12px;background:var(--sunk);overflow:hidden;display:flex;align-items:center;justify-content:center;font-weight:800}
+.cl .th img{width:100%;height:100%;object-fit:contain;background:#fff}
+.cl .nm{flex:1;min-width:0;font-weight:700;font-size:16px}
+.cl .nm small{display:block;font-weight:500;color:var(--muted);font-size:13px}
+.cl .paid{border:2px solid var(--line);background:var(--surface);border-radius:12px;padding:8px 10px;font-size:19px;font-weight:900;min-width:96px;text-align:right}
+.cl .paid.off{border-color:var(--warn);color:var(--warn)}
+.paybtns{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.paybtns button{padding:22px 8px;border-radius:16px;border:0;font-size:20px;font-weight:900;background:var(--sunk);color:var(--ink)}
+.tot{text-align:center;font-size:44px;font-weight:900;margin:6px 0}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
 .chips button{padding:10px 14px;border-radius:99px;border:2px solid var(--line);background:var(--surface);font-weight:800;font-size:15px}
 .chips button.on{background:var(--plum);color:#fff;border-color:var(--plum)}
@@ -208,7 +219,11 @@ let VAL = { busy:false, err:'', groups:null };
 // 8 déc. : étagères comptées sur ce téléphone { 'loc||spot': iso } (pour cocher avant que le Sheet réponde)
 let MYCOUNTS = lsj('es_mycounts', {});
 let LK = { bc:'', qty:1, busy:false, res:null, err:'' };     // 🔎 Le client demande
-let AK = { name:'', qty:1, dataUrl:'' };                      // 🙋 On ne l'a pas du tout
+let AK = { name:'', qty:1, dataUrl:'' };
+// 🆘 Caisse de secours (8 déc.) : prix du magasin gardés sur le téléphone, panier, ventes en file d'envoi (POS RECEIVER logSecoursSale)
+let PRICES = lsj('es_prices', null);   // { at, products: { bkey: [name, s1, s2, m, barcode] }, promos, lots }
+let CART = lsj('es_cart', []);         // [{ bc, name, price, qty, paid (null = prix normal), typed, photo }]
+let SECDONE = lsj('es_sec_done', []);  // ventes envoyées (les 200 dernières) pour « Aujourd'hui »                      // 🙋 On ne l'a pas du tout
 let DM = { days:90, list:null, err:'', busy:false };           // 🙋 Demandes des clients (responsable)
 let RQ = { loc:'', zone:'', spots:[], note:'', due:'Aujourd’hui', busy:false, list:null, err:'' };   // 📋 Demander un comptage
 
@@ -296,11 +311,14 @@ async function loadData(){
     const d = await api({ action:'getStaffData' });
     if(!d || !d.success) throw new Error((d && d.error) || 'Réponse invalide');
     DATA = { names: d.names || {}, aliases: d.aliases || {}, images: d.images || {}, recount: d.recount || [], checks: d.checks || [], checksOk: Array.isArray(d.checks),
-      requests: d.requests || [], requestsOk: Array.isArray(d.requests), morning: d.morning || null, generatedAt: d.generatedAt };
+      requests: d.requests || [], requestsOk: Array.isArray(d.requests), morning: d.morning || null, storeLabels: d.storeLabels || (DATA && DATA.storeLabels) || {}, generatedAt: d.generatedAt };
     ls('es_cache', JSON.stringify(DATA)); online = true;
   } catch(e){ if(!/Failed to fetch|NetworkError|Load failed/i.test(e.message || '')) toast('Le Sheet ne répond pas comme prévu : collez « LATEST - Code GS » et redéployez.'); online = false; }
   render();
   try { const d = await api({ action:'getZonePhotos' }); if(d && d.success && d.images){ ZIMG = d.images; ls('s1981_zimg', JSON.stringify(ZIMG)); } } catch(e){}
+  try { const d = await api({ action:'getPriceList' });
+    if(d && d.success && Array.isArray(d.products)){ const pr = {}; d.products.forEach(x => { const k = bkey(x.barcode); if(k) pr[k] = [x.name || '', x.s1, x.s2, x.m, String(x.barcode)]; });
+      PRICES = { at: new Date().toISOString(), products: pr, promos: d.promos || [], lots: d.lots || [] }; ls('es_prices', JSON.stringify(PRICES)); } } catch(e){}
   try { const d = await api({ action:'getMapLayouts' }); if(d && d.success && d.layouts){ ls('s1981_maps', JSON.stringify(d.layouts)); applySheetZones(d.layouts); } } catch(e){}
 }
 let USERS_ERR = '', USERS_WARN = '';
@@ -342,6 +360,12 @@ async function flush(){
           if(/illisible/i.test(d.error)) QUEUE = QUEUE.filter(x => x !== o);
           else { if(!o.fail) toast('📷 Photo gardée sur le téléphone : ' + d.error); o.fail = d.error; }
         }
+      } else if(o.kind === 'sale'){
+        const pos = posLink();
+        if(!pos.url){ o.err = 'Lien de la caisse manquant'; continue; }
+        const d = await post2(pos.url, Object.assign({ key: pos.key, action:'logSecoursSale' }, o.sale));
+        if(d && d.ok){ QUEUE = QUEUE.filter(x => x !== o); SECDONE.unshift(Object.assign({ sentAt: new Date().toISOString() }, o.sale)); SECDONE = SECDONE.slice(0, 200); ls('es_sec_done', JSON.stringify(SECDONE)); }
+        else { o.err = (d && d.error) || 'refusé'; if(!o.told){ toast('🆘 Vente gardée sur le téléphone : ' + o.err); o.told = 1; } }
       } else if(o.kind === 'ask'){
         const d = await post({ action:'staffCustomerAsk', by: o.by, userHash: o.hash, opId: o.opId, location: o.location, name: o.name, qty: o.qty, dataUrl: o.dataUrl || '' });
         if(d && d.success) QUEUE = QUEUE.filter(x => x !== o);
@@ -386,6 +410,7 @@ function render(){
   else if(V.s === 'valider'){ t.innerHTML = '✅ À valider<small>Comptages du personnel</small>'; m.innerHTML = valHTML(); bindVal(); }
   else if(V.s === 'precision'){ t.innerHTML = '🎯 Précision<small>Comptages validés</small>'; m.innerHTML = accHTML(); bindAcc(); }
   else if(V.s === 'lookup'){ t.innerHTML = '🔎 Le client demande<small>' + esc(locName(curLoc())) + '</small>'; m.innerHTML = lookHTML(); bindLook(); }
+  else if(V.s === 'sos'){ t.innerHTML = '🆘 Caisse de secours<small>' + esc(locName(curLoc())) + '</small>'; m.innerHTML = sosHTML(); bindSos(); }
   else if(V.s === 'verifs'){ t.innerHTML = '🔍 À vérifier<small>' + esc(locName(curLoc())) + '</small>'; m.innerHTML = verifsHTML(); bindVerifs(); }
   else if(V.s === 'ask'){ t.innerHTML = '🙋 On ne l’a pas du tout<small>' + esc(locName(curLoc())) + '</small>'; m.innerHTML = askHTML(); bindAsk(); }
   else if(V.s === 'demandes'){ t.innerHTML = '🙋 Demandes des clients<small>Ce que les clients veulent et qu’on n’a pas</small>'; m.innerHTML = dmHTML(); bindDm(); }
@@ -418,6 +443,7 @@ function homeHTML(){
   }
   h += `<button class="big look" data-act="lookup" style="margin-top:14px"><span>🔎</span><div>Le client demande…<small>Est-ce qu’on l’a ? Scannez le produit</small></div></button>`;
   h += `<button class="big" data-act="count"><span>📦</span><div>Compter<small>Une étagère à la fois</small></div></button>`;
+  if(curLoc() !== 'Warehouse') h += `<button class="big sos" data-act="sos"><span>🆘</span><div>Caisse de secours${CART.length ? ' · ' + CART.length + ' article(s)' : ''}<small>Coupure ? Vendez avec le téléphone</small></div></button>`;
   const rc = ((DATA && DATA.recount) || []).filter(r => r[0] === curLoc());
   if(rc.length){
     h += `<div class="sect">↻ À recompter</div><div class="grid">` + rc.map(r => `<button class="todo" data-rc="${esc(r.join('|'))}">${esc(r[1])}<small>${esc(locName(r[0]))} · ${esc(spotLabel(r[0], r[1], r[2]))}</small></button>`).join('') + `</div>`;
@@ -443,6 +469,7 @@ function bindHome(){
   document.querySelectorAll('[data-rq]').forEach(b => b.onclick = () => openReq(b.dataset.rq));
   document.querySelectorAll('[data-mz]').forEach(b => b.onclick = () => openZone(curLoc(), b.dataset.mz, { morning: 1 }));
   const lk = document.querySelector('[data-act="lookup"]'); if(lk) lk.onclick = () => { LK = { bc:'', qty:1, busy:false, res:null, err:'' }; go({ s:'lookup' }); };
+  const so = document.querySelector('[data-act="sos"]'); if(so) so.onclick = () => go({ s:'sos' });
   const vf = document.querySelector('[data-act="verifs"]'); if(vf) vf.onclick = () => go({ s:'verifs' });
   const dm = document.querySelector('[data-act="demandes"]'); if(dm) dm.onclick = () => { go({ s:'demandes' }); loadDm(); };
   const dq = document.querySelector('[data-act="demander"]'); if(dq) dq.onclick = () => { RQ = Object.assign(RQ, { loc: curLoc(), zone:'', spots:[], note:'', err:'' }); go({ s:'demander' }); loadRqList(); };
@@ -1241,6 +1268,212 @@ function bindRq(){
 }
 
 
+
+
+// ══ 🆘 CAISSE DE SECOURS (8 déc.) ══════════════════════════════════════
+// Le plus simple possible : scanner → l'article entre dans le panier au prix du magasin
+// (promo et prix par lot compris). Pas de photo → on la demande. « Prix payé » se change
+// en touchant le montant (la différence = remise au nom de l'employé connecté ; plus de 20 %
+// → vente marquée « à vérifier »). Terminer → 4 gros boutons de paiement. Hors ligne : la
+// vente reste sur le téléphone et part une seule fois (POS RECEIVER logSecoursSale, la même
+// que l'ancienne caisse de secours) ; le stock baisse et la caisse du soir la compte.
+const PAYS = { cash:'💵 Cash', orange:'🟠 Orange', wave:'🌊 Wave', bank:'🏦 Virement' };
+const BIG_OFF = 0.2;
+async function post2(url, body){ const r = await fetch(url, { method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body: JSON.stringify(body) }); return r.json(); }
+// Lien et clé de la caisse (POS RECEIVER) : ceux de la caisse de secours installée sur ce téléphone,
+// sinon ceux de 📲 Ajouter un appareil (même site), sinon collés ici une fois.
+function posLink(){
+  const sc = lsj('sec_cfg', null);
+  const url = ls('es_pos_url') || (sc && sc.s) || ls('bc_sync_url') || '';
+  const key = (sc && sc.k) || ls('bc_write_key') || KEY;
+  return { url, key };
+}
+function storeLabel(loc){
+  const sc = lsj('sec_cfg', null);
+  if(sc && sc.st && sc.loc === loc) return sc.st;
+  return (DATA && DATA.storeLabels && DATA.storeLabels[loc]) || locName(loc);
+}
+const saveCart = () => ls('es_cart', JSON.stringify(CART));
+function prodRow(bc){ return PRICES && PRICES.products ? PRICES.products[bkey(aliasOf(bc))] : null; }
+function storePrice(bc, loc){
+  const r = prodRow(bc); if(!r) return 0;
+  const v = loc === 'Store 2' ? r[2] : loc === 'Store 1' ? r[1] : null;
+  return Number(v != null && v !== '' ? v : r[3]) || 0;
+}
+// La promo qui donne le prix le plus bas (prix promo fixe ou %).
+function promoFor(bc, loc, unit){
+  const k = bkey(bc), t = todayStr(); let best = null, low = Infinity;
+  ((PRICES && PRICES.promos) || []).forEach(pr => {
+    if(pr.on === false || (pr.start && pr.start > t) || (pr.end && pr.end < t)) return;
+    if(pr.store && pr.store !== 'all' && pr.store !== loc) return;
+    if(!(pr.barcodes || []).some(b => bkey(b) === k)) return;
+    const p = pr.type === 'price' ? Math.round(Number(pr.value) || 0) : Math.round(unit * (1 - (Number(pr.value) || 0) / 100));
+    if(p >= 0 && p < low){ best = pr; low = p; }
+  });
+  return best;
+}
+// Remise automatique par ligne (promo, puis prix par lot) — jamais sur un prix tapé ou un « prix payé » changé.
+function autoOffs(loc){
+  const offs = CART.map(it => {
+    if(it.typed || it.paid != null) return 0;
+    const pr = promoFor(it.bc, loc, it.price); if(!pr) return 0;
+    const base = it.price * it.qty;
+    return Math.min(base, Math.max(0, pr.type === 'price' ? base - Math.round(pr.value) * it.qty : Math.round(base * pr.value / 100)));
+  });
+  const by = {};
+  CART.forEach((it, i) => { if(it.typed || it.paid != null || offs[i]) return; const k = bkey(it.bc); if(k) (by[k] = by[k] || []).push(i); });
+  Object.keys(by).forEach(k => {
+    const r = ((PRICES && PRICES.lots) || []).find(l => bkey(l.barcode) === k); if(!r || !(r.n >= 2)) return;
+    const idx = by[k], qty = idx.reduce((a, i) => a + CART[i].qty, 0), sets = Math.floor(qty / r.n);
+    let off = sets * (r.n * CART[idx[0]].price - r.price);
+    idx.forEach(i => { if(off <= 0) return; const a = Math.min(off, CART[i].price * CART[i].qty); offs[i] = a; off -= a; });
+  });
+  return offs;
+}
+function lineDue(i, offs){ const it = CART[i]; return it.paid != null ? it.paid : Math.max(0, it.price * it.qty - (offs[i] || 0)); }
+function cartTot(){ const o = autoOffs(curLoc()); return CART.reduce((a, it, i) => a + lineDue(i, o), 0); }
+
+function sosHTML(){
+  const loc = curLoc(), pos = posLink();
+  let h = '';
+  if(!pos.url) h += `<div class="notice bad">Ce téléphone n’a pas le lien de la caisse. Vous pouvez vendre quand même : les ventes partiront quand le lien sera ajouté.<br><button class="ghost" id="sposlink" style="margin-top:8px">Coller le lien de la caisse (1981)</button></div>`;
+  if(!PRICES || !PRICES.products) h += `<div class="notice warn">Les prix ne sont pas encore sur ce téléphone : ouvrez Empire Staff une fois avec du réseau.</div>`;
+  h += `<div class="card"><div class="scanin"><input id="sscan" inputmode="numeric" autocomplete="off" placeholder="Scannez l’article"><button id="sok">OK</button><button class="cam" id="scam" aria-label="Appareil photo">📷</button></div></div>`;
+  if(!CART.length){
+    const today = SECDONE.filter(x => x.date === frDate(new Date()) && x.store === storeLabel(loc)).concat(QUEUE.filter(o => o.kind === 'sale' && o.sale.date === frDate(new Date())).map(o => Object.assign({ wait: 1 }, o.sale)));
+    h += `<p class="sub" style="text-align:center;margin:18px 0">Scannez le premier article du client.</p>`;
+    if(today.length) h += `<div class="sect">Aujourd’hui sur ce téléphone</div><div class="card" style="padding:6px 10px">` + today.map(x => `<div class="rq"><span>${x.wait ? '⏳' : '✅'}</span><div><b>${fmt(x.total)} F</b> · ${esc(PAYS[x.payMethod] || x.payMethod)}<small>${esc(x.time.slice(0, 5))} · ${esc(x.employee)}${x.wait ? ' · pas encore envoyée' : ''}</small></div></div>`).join('') + `</div>`;
+    return h;
+  }
+  const o = autoOffs(loc);
+  h += `<div class="card" style="padding:2px 8px">` + CART.map((it, i) => {
+    const due = lineDue(i, o), normal = it.price * it.qty, src = picOf({ barcode: it.bc, photo: it.photo });
+    const tag = it.typed ? ' · prix tapé' : o[i] ? ' · promo/lot' : '';
+    return `<div class="cl"><div class="th">${imgTag(src, initials(it.name, it.bc))}</div>
+      <div class="nm">${esc(it.name || it.bc)}<small>Prix normal ${fmt(it.price)} F${tag}</small>
+        <div class="qty" style="margin-top:6px"><button data-cq="${i}|-1" aria-label="Moins">−</button><b>${it.qty}</b><button data-cq="${i}|1" aria-label="Plus">+</button></div>
+        ${!src ? `<button class="photo-btn" data-cp="${i}">📷 Pas de photo : la prendre</button>` : ''}</div>
+      <button class="paid ${due < normal ? 'off' : ''}" data-cpay="${i}" aria-label="Prix payé">${fmt(due)}<small style="display:block;font-size:11px;font-weight:600;color:var(--muted)">✏️ prix payé</small></button></div>`;
+  }).join('') + `</div><button class="ghost" id="sclear" style="color:var(--bad)">Vider le panier</button>`;
+  return h;
+}
+function bindSos(){
+  const loc = curLoc(), inp = $('#sscan');
+  const take = raw => { raw = String(raw || '').trim(); if(!raw) return;
+    if(!/^\d{3,14}$/.test(raw)){ beep(false); toast('Code illisible : vérifiez la langue du clavier et rescannez.'); return; }
+    sosAdd(aliasOf(raw)); };
+  inp.onkeydown = e => { if(e.key === 'Enter'){ e.preventDefault(); const v = inp.value; inp.value = ''; take(v); } };
+  $('#sok').onclick = () => { const v = inp.value; inp.value = ''; take(v); };
+  $('#scam').onclick = () => openCamera(code => take(code), true);
+  const pl = $('#sposlink'); if(pl) pl.onclick = () => {
+    const u = prompt('Lien de la caisse (POS RECEIVER, …/exec) :', '');
+    if(u && /^https:\/\/script\.google\.com\//.test(u.trim())){ ls('es_pos_url', u.trim()); toast('✅ Lien enregistré'); flush(); render(); }
+  };
+  document.querySelectorAll('[data-cq]').forEach(b => b.onclick = () => { const [i, d] = b.dataset.cq.split('|').map(Number); const it = CART[i]; if(!it) return;
+    const per = it.paid != null ? it.paid / it.qty : null; it.qty += d; if(it.qty <= 0) CART.splice(i, 1); else if(per != null) it.paid = Math.round(per * it.qty); saveCart(); render(); });
+  document.querySelectorAll('[data-cp]').forEach(b => b.onclick = () => { const it = CART[Number(b.dataset.cp)]; if(it) capturePhoto(it.bc, it.name, lid => { it.photo = lid; saveCart(); render(); flush(); }); });
+  document.querySelectorAll('[data-cpay]').forEach(b => b.onclick = () => sosPaid(Number(b.dataset.cpay)));
+  const cl = $('#sclear'); if(cl) cl.onclick = () => { if(cl.dataset.sure !== '1'){ cl.dataset.sure = '1'; cl.textContent = 'Sûr ? Toucher encore pour vider'; return; } CART = []; saveCart(); render(); };
+  const f = $('#foot');
+  if(CART.length){ f.innerHTML = `<div class="foot"><button class="go ok" id="sfin" style="font-size:22px">Terminer · ${fmt(cartTot())} F</button></div>`; $('#sfin').onclick = sosPay; }
+  setTimeout(() => inp.focus({ preventScroll: true }), 50);
+}
+function sosAdd(bc){
+  const loc = curLoc(), row = prodRow(bc), price = storePrice(bc, loc);
+  if(!row || !price){ beep(false); return sosUnknown(bc, row ? row[0] : (nameOf(bc) || '')); }
+  beep(true);
+  const ex = CART.find(it => bkey(it.bc) === bkey(bc) && !it.typed && it.paid == null);
+  let it;
+  if(ex){ ex.qty++; it = ex; } else { it = { bc: row[4] || bc, name: row[0] || nameOf(bc) || bc, price, qty: 1, paid: null, typed: false, photo: '' }; CART.unshift(it); }
+  saveCart(); render();
+  if(!picOf({ barcode: it.bc, photo: it.photo }) && !it.asked){
+    it.asked = 1; saveCart();
+    openSheet(`<h3>📷 Ce produit n’a pas de photo</h3><div class="sub">${esc(it.name)}</div><div class="sub" style="margin-top:6px">Prenez-la maintenant, ça aide tout le monde.</div>
+      <button class="go" id="pk1">📷 Prendre la photo</button><button class="ghost" id="pk0">Plus tard</button>`, () => {
+      $('#pk1').onclick = () => { closeSheet(); capturePhoto(it.bc, it.name, lid => { it.photo = lid; saveCart(); render(); flush(); }); };
+      $('#pk0').onclick = closeSheet;
+    });
+  }
+}
+// Code inconnu ou sans prix : photo + prix tapé (vente marquée « à vérifier »).
+function sosUnknown(bc, name){
+  let photo = '';
+  const draw = () => openSheet(`<h3>${name ? 'Pas de prix pour ce produit' : 'Produit inconnu'}</h3><div class="sub">${esc(name || bc)}</div>
+    ${photo ? `<div class="card" style="text-align:center;margin-top:8px"><img src="${esc(localPhoto({ photo }))}" alt="" style="max-height:160px;max-width:100%;border-radius:10px"></div>` : ''}
+    <button class="ghost" id="uph">📷 ${photo ? 'Reprendre la photo' : 'Prendre la photo du produit'}</button>
+    <div class="sub" style="margin-top:12px">Prix (F CFA)</div><div class="scanin"><input id="upr" inputmode="numeric" placeholder="ex. 5000"></div>
+    <div class="sub" style="margin-top:6px">1981 vérifiera ce prix.</div>
+    <button class="go" id="uok">Ajouter au panier</button><button class="ghost" id="ux">Annuler</button>`, () => {
+    $('#ux').onclick = closeSheet;
+    $('#uph').onclick = () => capturePhoto(bc, name || '', lid => { photo = lid; draw(); });
+    $('#uok').onclick = () => {
+      const v = Math.round(Number(String($('#upr').value).replace(/\D/g, '')) || 0);
+      if(v <= 0){ toast('Tapez le prix.'); return; }
+      if(!photo && $('#uok').dataset.sure !== '1'){ $('#uok').dataset.sure = '1'; $('#uok').textContent = 'Ajouter sans photo ?'; toast('Une photo aide 1981 à reconnaître le produit.'); return; }
+      CART.unshift({ bc, name: name || ('Inconnu ' + bc), price: v, qty: 1, paid: null, typed: true, photo });
+      saveCart(); closeSheet(); render(); flush();
+    };
+    setTimeout(() => { const i = $('#upr'); if(i) i.focus(); }, 50);
+  });
+  draw();
+}
+function sosPaid(i){
+  const it = CART[i]; if(!it) return;
+  const o = autoOffs(curLoc()), due = lineDue(i, o), normal = it.price * it.qty;
+  openSheet(`<h3>✏️ Prix payé</h3><div class="sub">${esc(it.name)} · ${it.qty} × ${fmt(it.price)} F = <b>${fmt(normal)} F</b></div>
+    <div class="scanin" style="margin-top:10px"><input id="ppv" inputmode="numeric" value="${due}" style="font-size:28px;font-weight:900;text-align:right"></div>
+    <div class="sub" style="margin-top:6px">Une remise est enregistrée à votre nom (${esc(user ? user.name : '')}).</div>
+    <button class="go" id="ppok">OK</button>${it.paid != null ? '<button class="ghost" id="ppreset">Remettre le prix normal</button>' : ''}<button class="ghost" id="ppx">Annuler</button>`, () => {
+    const inp = $('#ppv'); setTimeout(() => { inp.focus(); inp.select(); }, 50);
+    $('#ppx').onclick = closeSheet;
+    const rs = $('#ppreset'); if(rs) rs.onclick = () => { it.paid = null; saveCart(); closeSheet(); render(); };
+    $('#ppok').onclick = () => {
+      const v = Math.round(Number(String(inp.value).replace(/\D/g, '')) || 0);
+      if(v < 0){ return; }
+      it.paid = v === Math.round(normal - (o[i] || 0)) && it.paid == null ? null : v;
+      saveCart(); closeSheet(); render();
+      if(v < normal * (1 - BIG_OFF)) toast('Grosse remise : 1981 la verra.');
+    };
+  });
+}
+function frDate(d){ return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear(); }
+function frTime(d){ return [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, '0')).join(':'); }
+function sosPay(){
+  if(!user) return lock();
+  const tot = cartTot();
+  let rec = '';
+  const draw = () => openSheet(`<h3>Le client paie comment ?</h3><div class="tot">${fmt(tot)} F</div>
+    <div class="paybtns">${Object.keys(PAYS).map(k => `<button data-pm="${k}">${PAYS[k]}</button>`).join('')}</div>
+    <div class="sub" style="margin-top:12px">Cash : combien le client donne ? (facultatif)</div>
+    <div class="scanin"><input id="prec" inputmode="numeric" placeholder="ex. 10000" value="${esc(rec)}"></div>
+    <div id="pchg" style="font-size:22px;font-weight:900;margin-top:6px;color:var(--ok)"></div>
+    <button class="ghost" id="pmx">Revenir au panier</button>`, () => {
+    const r = $('#prec'), chg = () => { rec = r.value; const v = Number(String(r.value).replace(/\D/g, '')) || 0; $('#pchg').textContent = v >= tot && v ? 'À rendre : ' + fmt(v - tot) + ' F' : v ? 'Il manque ' + fmt(tot - v) + ' F' : ''; };
+    r.oninput = chg; chg();
+    $('#pmx').onclick = closeSheet;
+    document.querySelectorAll('[data-pm]').forEach(b => b.onclick = () => sosFinish(b.dataset.pm));
+  });
+  draw();
+}
+function sosFinish(method){
+  const loc = curLoc(), o = autoOffs(loc), now = new Date();
+  let flag = false;
+  const items = CART.map((it, i) => {
+    const due = lineDue(i, o), normal = it.price * it.qty;
+    if(it.typed || (it.paid != null && due < normal * (1 - BIG_OFF))) flag = true;
+    return due <= normal
+      ? { barcode: it.bc, name: it.name, qty: it.qty, unitPrice: it.price, off: normal - due, typed: !!it.typed || (it.paid != null && due < normal * (1 - BIG_OFF)) }
+      : { barcode: it.bc, name: it.name, qty: it.qty, unitPrice: Math.round(due / it.qty), off: 0, typed: true };
+  }).reverse();
+  const sale = { txnId: 'SEC-ES-' + now.getTime().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 5).toUpperCase(), date: frDate(now), time: frTime(now),
+    employee: user.name, store: storeLabel(loc), payMethod: method, items, total: items.reduce((a, x) => a + Math.max(0, Math.round(x.qty * x.unitPrice) - x.off), 0), ts: now.toISOString(), from: 'Empire Staff' };
+  QUEUE.push({ kind:'sale', sale }); saveQueue();
+  CART = []; saveCart(); closeSheet();
+  openSheet(`<div style="text-align:center"><div style="font-size:64px">✅</div><div class="tot">${fmt(sale.total)} F</div>
+    <div class="sub">${esc(PAYS[method])} · ${esc(sale.time.slice(0, 5))}<br>Vente enregistrée${online ? '' : ' sur le téléphone (elle partira avec le réseau)'}.${flag ? '<br>1981 vérifiera les prix.' : ''}</div></div>
+    <button class="go" id="snext">🛒 Client suivant</button>`, () => { $('#snext').onclick = () => { closeSheet(); render(); }; });
+  render(); flush();
+}
 
 // ── 🔍 À vérifier : le détail derrière la bannière de l'accueil ──
 function verifsHTML(){
