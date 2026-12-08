@@ -1325,7 +1325,9 @@ function bindRq(){
 function refillTime(){ return new Date().getHours() >= REFILL_HOUR; }
 function refillMine(){ const n = user ? user.name.toLowerCase() : ''; return (REFILL_PEOPLE[curLoc()] || []).some(p => n === p || n.startsWith(p + ' ')); }
 function rfDraft(){
-  if(!RF || RF.day !== todayStr() || RF.loc !== curLoc()) RF = { day: todayStr(), loc: curLoc(), zone: '', lines: [], empty: [] };
+  // Un autre magasin = nouveau brouillon. Un autre jour : on garde ce qui a été scanné mais pas encore envoyé.
+  if(!RF || RF.loc !== curLoc()) RF = { day: todayStr(), loc: curLoc(), zone: '', lines: [], empty: [] };
+  else if(RF.day !== todayStr()) RF = { day: todayStr(), loc: curLoc(), zone: '', lines: RF.lines || [], empty: RF.empty || [], src: RF.src || {} };
   return RF;
 }
 const rfSave = () => ls('es_refill', JSON.stringify(RF));
@@ -1350,14 +1352,23 @@ function openRefill(){ rfDraft(); rfSave(); go({ s:'refill' }); rfLoad(); }
 // de sa zone ; sinon on touche « vient de… » sur la carte pour changer (autre tiroir, réserve, entrepôt).
 function rfZoneOrder(z){ const i = zoneList(curLoc()).map(q => q.c).indexOf(z); return i < 0 ? 9999 : i; }
 function rfAllDrawers(){ const out = []; ((RFD.data && RFD.data.zones) || []).forEach(z => (z.drawers || []).forEach(dr => out.push(Object.assign({ zone: z.zone }, dr)))); return out; }
-// Produits : vendus aujourd'hui + ceux ajoutés à la main (remplacements).
+// Produits à remettre, avec les jours (8 déc. soir) : ce qui n'a pas été remis reste les jours suivants.
+// { k, barcode, name, zone, days:[{ day, sold, done }], added }
 function rfProducts(){
-  const map = {};
-  ((RFD.data && RFD.data.zones) || []).forEach(z => (z.sold || []).forEach(it => {
-    const k = bkey(it.barcode), p = map[k] = map[k] || { k, barcode: it.barcode, name: it.name, zone: z.zone === '?' ? '' : z.zone, sold: 0, added: false };
-    p.sold += it.qty;
+  const map = {}, d = RFD.data || {};
+  if(Array.isArray(d.products)) d.products.forEach(p => { const k = bkey(p.barcode); map[k] = { k, barcode: p.barcode, name: p.name, zone: p.zone || '', days: (p.days || []).map(x => Object.assign({}, x)), added: false }; });
+  else (d.zones || []).forEach(z => (z.sold || []).forEach(it => {   // ancien Code GS : aujourd'hui seulement
+    const k = bkey(it.barcode), p = map[k] = map[k] || { k, barcode: it.barcode, name: it.name, zone: z.zone === '?' ? '' : z.zone, days: [{ day: todayStr(), sold: 0, done: 0 }], added: false };
+    p.days[0].sold += it.qty; p.days[0].done = Math.min(p.days[0].sold, ((d.done || {})[z.zone + '||' + k]) || 0);
   }));
-  RF.lines.forEach(l => { const k = bkey(l.barcode); if(!map[k]) map[k] = { k, barcode: l.barcode, name: l.name, zone: l.zone, sold: 0, added: true }; });
+  // ce qui est scanné ici (pas encore envoyé) remplit d'abord les jours les plus anciens
+  const mine = {};
+  RF.lines.forEach(l => { const k = bkey(l.barcode); mine[k] = (mine[k] || 0) + l.qty; if(!map[k]) map[k] = { k, barcode: l.barcode, name: l.name, zone: l.zone, days: [], added: true }; });
+  Object.keys(map).forEach(k => {
+    const p = map[k]; let pool = mine[k] || 0;
+    p.days.sort((a, b) => a.day < b.day ? -1 : 1).forEach(x => { const t = Math.min(x.sold - x.done, pool); x.done += t; pool -= t; });
+    p.extra = pool;   // remis en plus (remplacement, ou plus que vendu)
+  });
   return Object.keys(map).map(k => map[k]);
 }
 // Tiroir « normal » d'un produit : celui de sa zone qui le contient, sinon n'importe quel tiroir qui le contient, sinon le 1er tiroir de sa zone.
@@ -1367,16 +1378,31 @@ function rfHomeDrawer(p){
 }
 function rfSrc(p){ const s = RF.src && RF.src[p.k]; if(s) return s; const dr = rfHomeDrawer(p); return dr ? { kind:'tiroir', drawer: dr.spot, zone: dr.zone } : { kind:'reserve' }; }
 function rfSrcLabel(s){ return s.kind === 'tiroir' ? 'Tiroir ' + s.drawer.replace(/-T(\d+)$/i, ' · T$1') : s.kind === 'entrepot' ? 'Entrepôt' : 'Réserve / bureau'; }
-function rfDoneP(p){
-  const srv = Object.keys((RFD.data && RFD.data.done) || {}).filter(x => x.split('||')[1] === p.k).reduce((a, x) => a + RFD.data.done[x], 0);
-  return srv + RF.lines.filter(l => bkey(l.barcode) === p.k).reduce((a, l) => a + l.qty, 0);
-}
 function rfDrawerLeft(dr, bc){
   const k = bkey(bc), it = dr.items.find(i => bkey(i.barcode) === k); if(!it) return 0;
   return Math.max(0, it.qty - RF.lines.filter(l => l.drawer === dr.spot && bkey(l.barcode) === k).reduce((a, l) => a + l.qty, 0));
 }
 // Pour rfFinish : produits encore à faire qui ont du stock dans leur tiroir.
 function rfZones(){ return []; }
+function rfDayLabel(day){
+  if(day === todayStr()) return 'Aujourd’hui';
+  const y = new Date(); y.setDate(y.getDate() - 1);
+  if(day === localDay(y.toISOString())) return 'Hier · pas encore remis';
+  return new Date(day + 'T12:00:00').toLocaleDateString('fr-FR', { weekday:'long', day:'numeric', month:'short' }) + ' · pas encore remis';
+}
+function rfCard(p, x){
+  const nm = p.name || nameOf(p.barcode) || p.barcode, src = rfSrc(p);
+  const closed = RF.closed[p.k], done = x ? x.done >= x.sold : true;
+  const left = src.kind === 'tiroir' ? rfDrawerLeft(rfAllDrawers().find(q => q.spot === src.drawer) || { items: [] }, p.barcode) : null;
+  const ct = x ? (done ? '✓<br>' : '') + x.done + '/' + x.sold : '+' + p.extra;
+  return `<div class="pc ${done || closed ? 'done' : ''}" id="pc-${esc(p.k)}-${esc(x ? x.day : 'add')}">
+    <div class="ph">${imgTag(picOf({ barcode: p.barcode }), initials(nm, p.barcode))}</div>
+    <div class="bx"><div class="pn">${esc(nm)}</div>
+      <div class="loc">📍 ${p.zone ? 'Zone ' + esc(p.zone) : 'emplacement inconnu'}</div>
+      <button class="src" data-rfsrc="${esc(p.k)}">vient de : <b>${esc(rfSrcLabel(src))}</b>${left != null ? ` <span>(${left} dedans)</span>` : ''} ✏️</button>
+      ${closed ? '<div class="loc" style="color:var(--bad)">✕ plus disponible</div>' : done ? '' : `<button class="nx" data-rfx="${esc(p.k)}">✕ Plus disponible</button>`}</div>
+    <div class="ct">${ct}</div></div>`;
+}
 function rfHTML(){
   rfDraft(); RF.src = RF.src || {}; RF.closed = RF.closed || {};
   let h = `<div class="card" style="position:sticky;top:64px;z-index:3"><div class="scanin"><input id="rfscan" inputmode="numeric" autocomplete="off" placeholder="Scannez chaque article mis en rayon"><button id="rfok">OK</button><button class="cam" id="rfcam" aria-label="Appareil photo">📷</button></div>
@@ -1384,20 +1410,21 @@ function rfHTML(){
   if(RFD.err) h += `<div class="notice warn">${esc(RFD.err)}</div>`;
   if(RFD.busy && !RFD.data) return h + `<p class="sub">Chargement…</p>`;
   const ps = rfProducts();
-  if(!ps.length) return h + `<div class="notice ok">Rien de vendu aujourd’hui. Bonne soirée !</div>`;
-  const state = p => { const d = rfDoneP(p); return RF.closed[p.k] ? 2 : (p.sold && d >= p.sold) || (p.added && d) ? 1 : 0; };
-  ps.sort((a, b) => (state(a) > 0) - (state(b) > 0) || rfZoneOrder(a.zone) - rfZoneOrder(b.zone) || String(a.name).localeCompare(String(b.name)));
-  h += ps.map(p => {
-    const d = rfDoneP(p), st = state(p), src = rfSrc(p), nm = p.name || nameOf(p.barcode) || p.barcode;
-    const left = src.kind === 'tiroir' ? rfDrawerLeft(rfAllDrawers().find(x => x.spot === src.drawer) || { items: [] }, p.barcode) : null;
-    return `<div class="pc ${st ? 'done' : ''}" id="pc-${esc(p.k)}">
-      <div class="ph">${imgTag(picOf({ barcode: p.barcode }), initials(nm, p.barcode))}</div>
-      <div class="bx"><div class="pn">${esc(nm)}</div>
-        <div class="loc">📍 ${p.zone ? 'Zone ' + esc(p.zone) : 'emplacement inconnu'}</div>
-        <button class="src" data-rfsrc="${esc(p.k)}">vient de : <b>${esc(rfSrcLabel(src))}</b>${left != null ? ` <span>(${left} dedans)</span>` : ''} ✏️</button>
-        ${st === 2 ? '<div class="loc" style="color:var(--bad)">✕ plus disponible</div>' : st ? '' : `<button class="nx" data-rfx="${esc(p.k)}">✕ Plus disponible</button>`}</div>
-      <div class="ct">${p.added ? '+' + d : (st === 1 ? '✓<br>' : '') + d + '/' + p.sold}</div></div>`;
-  }).join('');
+  // Un bloc par jour (les plus anciens d'abord : à rattraper), aujourd'hui en dernier ; dans un jour, ordre du plan, faits en bas.
+  const byDay = {};
+  ps.forEach(p => p.days.forEach(x => { if(x.day === todayStr() || x.done < x.sold || RF.closed[p.k]) (byDay[x.day] = byDay[x.day] || []).push({ p, x }); }));
+  const today = todayStr(); byDay[today] = byDay[today] || [];
+  const adds = ps.filter(p => p.extra > 0);
+  const days = Object.keys(byDay).sort();
+  if(!ps.length) return h + `<div class="notice ok">Rien à remettre en rayon. Bonne soirée !</div>`;
+  days.forEach(day => {
+    const list = byDay[day].sort((a, b) => ((a.x.done >= a.x.sold) - (b.x.done >= b.x.sold)) || rfZoneOrder(a.p.zone) - rfZoneOrder(b.p.zone) || String(a.p.name).localeCompare(String(b.p.name)));
+    const need = list.reduce((a, e) => a + e.x.sold, 0), done = list.reduce((a, e) => a + e.x.done, 0);
+    if(!list.length && !(day === today && adds.length)) return;
+    h += `<div class="sect" style="${day === today ? '' : 'color:var(--bad)'}">${esc(rfDayLabel(day))}${need ? ' · ' + done + '/' + need : ''}</div>`;
+    h += list.map(e => rfCard(e.p, e.x)).join('');
+    if(day === today) h += adds.map(p => rfCard(p, null)).join('');
+  });
   return h;
 }
 function bindRf(){
@@ -1415,6 +1442,7 @@ function bindRf(){
     if(b.dataset.sure !== '1'){ b.dataset.sure = '1'; b.textContent = 'Sûr ? Touchez encore'; return; }
     const p = rfProducts().find(x => x.k === b.dataset.rfx); if(!p) return;
     RF.closed[p.k] = 1;
+    RF.closedList = (RF.closedList || []).filter(c => bkey(c.barcode) !== p.k).concat([{ barcode: p.barcode, zone: p.zone, name: p.name }]);
     rfSave(); render();
   });
   const n = RF.lines.reduce((a, l) => a + l.qty, 0);
@@ -1443,37 +1471,40 @@ function rfPickSrc(k){
 function rfAdd(bc){
   const k = bkey(bc);
   let p = rfProducts().find(x => x.k === k);
-  if(!p){   // pas vendu aujourd'hui : un remplacement → sa zone = celle du tiroir qui le contient
+  if(!p){   // pas à remettre : un remplacement → sa zone = celle du tiroir qui le contient
     const dr = rfAllDrawers().find(d => d.items.some(i => bkey(i.barcode) === k));
     const nm = nameOf(bc) || (dr && (dr.items.find(i => bkey(i.barcode) === k) || {}).name) || '';
-    p = { k, barcode: bc, name: nm, zone: dr ? dr.zone : '', sold: 0, added: true };
+    p = { k, barcode: bc, name: nm, zone: dr ? dr.zone : '', days: [], added: true };
   }
   const s = rfSrc(p);
   const drawer = s.kind === 'tiroir' ? s.drawer : '';
   const ex = RF.lines.find(l => bkey(l.barcode) === k && l.drawer === drawer && (l.src || 'tiroir') === s.kind);
   if(ex) ex.qty++; else RF.lines.push({ zone: p.zone, drawer, barcode: bc, name: p.name, qty: 1, src: s.kind });
-  delete RF.closed[k];
+  delete RF.closed[k]; RF.closedList = (RF.closedList || []).filter(c => bkey(c.barcode) !== k);
   rfSave(); beep(true);
-  const d = rfDoneP(p);
-  toast('✓ ' + (p.name || nameOf(bc) || bc) + (p.sold ? ' · ' + d + '/' + p.sold : ' · ajouté'));
+  const np = rfProducts().find(x => x.k === k), open = np && np.days.find(x => x.done <= x.sold && x.sold);
+  const tot = np ? np.days.reduce((a, x) => a + x.sold, 0) : 0, dn = np ? np.days.reduce((a, x) => a + x.done, 0) : 0;
+  toast('✓ ' + (p.name || nameOf(bc) || bc) + (tot ? ' · ' + dn + '/' + tot : ' · ajouté'));
   render();
-  const el = document.getElementById('pc-' + k);
+  const el = document.getElementById('pc-' + k + '-' + (open ? open.day : 'add')) || document.querySelector('[id^="pc-' + k + '-"]');
   if(el){ el.classList.add('flash'); el.scrollIntoView({ block:'center', behavior:'smooth' }); }
 }
 function rfFinish(){
   const n = RF.lines.reduce((a, l) => a + l.qty, 0);
-  const left = rfProducts().filter(p => p.sold && !RF.closed[p.k] && rfDoneP(p) < p.sold).length;
+  const left = rfProducts().filter(p => !RF.closed[p.k] && p.days.some(x => x.done < x.sold)).length;
   openSheet(`<h3>Terminer le réassort ?</h3><div class="card" style="text-align:center;font-size:22px;font-weight:900">${n} article(s) remis en rayon</div>
     ${left ? `<div class="notice warn">${left} produit(s) vendu(s) pas encore remis. Vous pouvez revenir les mettre.</div>` : ''}
     <button class="go ok" id="rfy">Oui, envoyer</button><button class="ghost" id="rfn">Revenir</button>`, () => {
     $('#rfn').onclick = closeSheet;
     $('#rfy').onclick = () => {
       if(!user){ closeSheet(); return lock(); }
-      QUEUE.push({ kind:'refill', by: user.name, hash: user.hash, body: { opId: rid('rf'), location: RF.loc, at: new Date().toISOString(), lines: RF.lines, empty: RF.empty } });
+      QUEUE.push({ kind:'refill', by: user.name, hash: user.hash, body: { opId: rid('rf'), location: RF.loc, at: new Date().toISOString(), lines: RF.lines, empty: RF.empty, closed: RF.closedList || [] } });
       saveQueue();
       if(RFD.data){ RFD.data.done = RFD.data.done || {}; RF.lines.forEach(l => { const k = l.zone + '||' + bkey(l.barcode); RFD.data.done[k] = (RFD.data.done[k] || 0) + l.qty; });
+        // les jours déjà comptés côté écran restent justes jusqu'au prochain chargement
+        if(Array.isArray(RFD.data.products)){ const now = rfProducts(); RFD.data.products = now.filter(p => !p.added && !RF.closed[p.k]).map(p => ({ barcode: p.barcode, name: p.name, zone: p.zone, days: p.days })); }
         (RFD.data.zones || []).forEach(z => (z.drawers || []).forEach(dr => dr.items.forEach(it => { it.qty = rfDrawerLeft(dr, it.barcode); }))); }
-      const keep = { src: RF.src, closed: RF.closed };
+      const keep = { src: RF.src, closed: {} };
       RF = Object.assign({ day: todayStr(), loc: curLoc(), zone: '', lines: [], empty: [] }, keep); rfSave();
       closeSheet(); toast(online ? '✅ Réassort envoyé. Merci !' : '✅ Gardé sur le téléphone, il partira avec le réseau.');
       flush(); history.back();
