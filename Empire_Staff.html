@@ -79,6 +79,21 @@ main{padding:14px 14px calc(110px + env(safe-area-inset-bottom));max-width:640px
 .paybtns{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
 .paybtns button{padding:22px 8px;border-radius:16px;border:0;font-size:20px;font-weight:900;background:var(--sunk);color:var(--ink)}
 .tot{text-align:center;font-size:44px;font-weight:900;margin:6px 0}
+.big.night{background:#2b2350}
+.rz{border:2px solid var(--line);border-radius:var(--r);background:var(--surface);margin:0 0 10px;overflow:hidden}
+.rz.on{border-color:var(--plum);box-shadow:0 0 0 3px rgba(60,20,50,.12)}
+.rz .hd{display:flex;align-items:center;gap:10px;padding:12px;width:100%;border:0;background:none;text-align:left;font:inherit;color:inherit}
+.rz .hd img{width:52px;height:52px;object-fit:cover;border-radius:10px;flex:none}
+.rz .hd b{font-size:22px}
+.rz .hd .pg{margin-left:auto;font-weight:900;font-size:18px}
+.rz .bd{padding:0 10px 10px}
+.ri{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.ri .th{width:60px;height:60px;flex:none;border-radius:10px;background:var(--sunk);overflow:hidden;display:flex;align-items:center;justify-content:center;font-weight:800}
+.ri .th img{width:100%;height:100%;object-fit:contain;background:#fff}
+.ri .nm{flex:1;min-width:0;font-weight:700}
+.ri .nm small{display:block;font-weight:600;font-size:13px}
+.ri .ok{color:var(--ok)} .ri .no{color:var(--muted)}
+.ri .n{font-size:22px;font-weight:900;min-width:52px;text-align:right}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
 .chips button{padding:10px 14px;border-radius:99px;border:2px solid var(--line);background:var(--surface);font-weight:800;font-size:15px}
 .chips button.on{background:var(--plum);color:#fff;border-color:var(--plum)}
@@ -223,7 +238,12 @@ let AK = { name:'', qty:1, dataUrl:'' };
 // 🆘 Caisse de secours (8 déc.) : prix du magasin gardés sur le téléphone, panier, ventes en file d'envoi (POS RECEIVER logSecoursSale)
 let PRICES = lsj('es_prices', null);   // { at, products: { bkey: [name, s1, s2, m, barcode] }, promos, lots }
 let CART = lsj('es_cart', []);         // [{ bc, name, price, qty, paid (null = prix normal), typed, photo }]
-let SECDONE = lsj('es_sec_done', []);  // ventes envoyées (les 200 dernières) pour « Aujourd'hui »                      // 🙋 On ne l'a pas du tout
+let SECDONE = lsj('es_sec_done', []);
+// 🌙 Réassort du soir (8 déc.) — qui s'en charge, par magasin (noms comme dans la caisse, sans majuscules)
+const REFILL_PEOPLE = { 'Store 2': ['yacine', 'boly'], 'Store 1': ['amadou'] };
+const REFILL_HOUR = 19;
+let RF = lsj('es_refill', null);       // brouillon { day, loc, zone, lines:[{zone, drawer, barcode, name, qty}], empty:[{zone, drawer}] }
+let RFD = { data: null, busy: false, err: '' };  // ventes envoyées (les 200 dernières) pour « Aujourd'hui »                      // 🙋 On ne l'a pas du tout
 let DM = { days:90, list:null, err:'', busy:false };           // 🙋 Demandes des clients (responsable)
 let RQ = { loc:'', zone:'', spots:[], note:'', due:'Aujourd’hui', busy:false, list:null, err:'' };   // 📋 Demander un comptage
 
@@ -360,6 +380,10 @@ async function flush(){
           if(/illisible/i.test(d.error)) QUEUE = QUEUE.filter(x => x !== o);
           else { if(!o.fail) toast('📷 Photo gardée sur le téléphone : ' + d.error); o.fail = d.error; }
         }
+      } else if(o.kind === 'refill'){
+        const d = await post(Object.assign({ action:'staffRefill', by: o.by, userHash: o.hash }, o.body));
+        if(d && d.success) QUEUE = QUEUE.filter(x => x !== o);
+        else if(d && d.error){ if(/Unknown action|Invalid/i.test(d.error)){ toast('Réassort gardé sur le téléphone : le Sheet n’est pas encore à jour.'); break; } toast(d.error); if(/Utilisateur|code/i.test(d.error)) QUEUE = QUEUE.filter(x => x !== o); }
       } else if(o.kind === 'sale'){
         const pos = posLink();
         if(!pos.url){ o.err = 'Lien de la caisse manquant'; continue; }
@@ -410,6 +434,7 @@ function render(){
   else if(V.s === 'valider'){ t.innerHTML = '✅ À valider<small>Comptages du personnel</small>'; m.innerHTML = valHTML(); bindVal(); }
   else if(V.s === 'precision'){ t.innerHTML = '🎯 Précision<small>Comptages validés</small>'; m.innerHTML = accHTML(); bindAcc(); }
   else if(V.s === 'lookup'){ t.innerHTML = '🔎 Le client demande<small>' + esc(locName(curLoc())) + '</small>'; m.innerHTML = lookHTML(); bindLook(); }
+  else if(V.s === 'refill'){ t.innerHTML = '🌙 Réassort du soir<small>' + esc(locName(curLoc())) + ' · tiroir → rayon</small>'; m.innerHTML = rfHTML(); bindRf(); }
   else if(V.s === 'sos'){ t.innerHTML = '🆘 Caisse de secours<small>' + esc(locName(curLoc())) + '</small>'; m.innerHTML = sosHTML(); bindSos(); }
   else if(V.s === 'verifs'){ t.innerHTML = '🔍 À vérifier<small>' + esc(locName(curLoc())) + '</small>'; m.innerHTML = verifsHTML(); bindVerifs(); }
   else if(V.s === 'ask'){ t.innerHTML = '🙋 On ne l’a pas du tout<small>' + esc(locName(curLoc())) + '</small>'; m.innerHTML = askHTML(); bindAsk(); }
@@ -443,12 +468,17 @@ function homeHTML(){
   }
   h += `<button class="big look" data-act="lookup" style="margin-top:14px"><span>🔎</span><div>Le client demande…<small>Est-ce qu’on l’a ? Scannez le produit</small></div></button>`;
   h += `<button class="big" data-act="count"><span>📦</span><div>Compter<small>Une étagère à la fois</small></div></button>`;
+  if(refillTime() && curLoc() !== 'Warehouse'){
+    const mine = refillMine();
+    h += `<button class="big ${mine ? 'night' : 'alt'}" data-act="refill"><span>🌙</span><div>Réassort du soir${RF && RF.day === todayStr() && RF.loc === curLoc() && RF.lines.length ? ' · ' + RF.lines.reduce((a, l) => a + l.qty, 0) + ' remis' : ''}<small>${mine ? 'C’est votre tâche : remplir les rayons depuis les tiroirs' : 'Tâche de ' + esc((REFILL_PEOPLE[curLoc()] || []).join(', ')) + ' (si absent·e, faites-la)'}</small></div></button>`;
+  }
   if(curLoc() !== 'Warehouse') h += `<button class="big sos" data-act="sos"><span>🆘</span><div>Caisse de secours${CART.length ? ' · ' + CART.length + ' article(s)' : ''}<small>Coupure ? Vendez avec le téléphone</small></div></button>`;
   const rc = ((DATA && DATA.recount) || []).filter(r => r[0] === curLoc());
   if(rc.length){
     h += `<div class="sect">↻ À recompter</div><div class="grid">` + rc.map(r => `<button class="todo" data-rc="${esc(r.join('|'))}">${esc(r[1])}<small>${esc(locName(r[0]))} · ${esc(spotLabel(r[0], r[1], r[2]))}</small></button>`).join('') + `</div>`;
   }
   if(canRequest()) h += `<div class="sect">Responsable</div><button class="big alt" data-act="demander"><span>📋</span><div>Demander un comptage<small>Une zone ou une étagère, pour aujourd’hui</small></div></button>`
+    + (refillTime() ? '' : `<button class="big alt" data-act="refill"><span>🌙</span><div>Réassort du soir<small>Visible par tous à partir de ${REFILL_HOUR} h</small></div></button>`)
     + `<button class="big alt" data-act="demandes"><span>🙋</span><div>Demandes des clients<small>Les plus demandés d’abord : quoi commander</small></div></button>`;
   if(isAdmin()){
     h += `<div class="sect">Admin</div><button class="big alt" data-act="valider"><span>✅</span><div>À valider<small>Garder un comptage ou faire recompter</small></div></button>`;
@@ -469,6 +499,7 @@ function bindHome(){
   document.querySelectorAll('[data-rq]').forEach(b => b.onclick = () => openReq(b.dataset.rq));
   document.querySelectorAll('[data-mz]').forEach(b => b.onclick = () => openZone(curLoc(), b.dataset.mz, { morning: 1 }));
   const lk = document.querySelector('[data-act="lookup"]'); if(lk) lk.onclick = () => { LK = { bc:'', qty:1, busy:false, res:null, err:'' }; go({ s:'lookup' }); };
+  const rfb = document.querySelector('[data-act="refill"]'); if(rfb) rfb.onclick = openRefill;
   const so = document.querySelector('[data-act="sos"]'); if(so) so.onclick = () => go({ s:'sos' });
   const vf = document.querySelector('[data-act="verifs"]'); if(vf) vf.onclick = () => go({ s:'verifs' });
   const dm = document.querySelector('[data-act="demandes"]'); if(dm) dm.onclick = () => { go({ s:'demandes' }); loadDm(); };
@@ -1269,6 +1300,140 @@ function bindRq(){
 
 
 
+
+
+// ══ 🌙 RÉASSORT DU SOIR (8 déc.) ═════════════════════════════════════════
+// Le soir, une personne fait le tour du magasin et remplit les rayons avec les tiroirs.
+// Pour chaque zone : ce qui s'est vendu aujourd'hui (guide) et ce que le tiroir contient.
+// Elle scanne CHAQUE article qu'elle met en rayon : le même produit s'il est dans le tiroir,
+// sinon ce qu'il y a (autre parfum, autre teinte…). Tiroir vide → un bouton.
+// Tiroir → rayon reste dans la zone : le stock ne bouge pas, seul le niveau du tiroir baisse.
+function refillTime(){ return new Date().getHours() >= REFILL_HOUR; }
+function refillMine(){ const n = user ? user.name.toLowerCase() : ''; return (REFILL_PEOPLE[curLoc()] || []).some(p => n === p || n.startsWith(p + ' ')); }
+function rfDraft(){
+  if(!RF || RF.day !== todayStr() || RF.loc !== curLoc()) RF = { day: todayStr(), loc: curLoc(), zone: '', lines: [], empty: [] };
+  return RF;
+}
+const rfSave = () => ls('es_refill', JSON.stringify(RF));
+async function rfLoad(){
+  if(!user) return;
+  RFD.busy = true; RFD.err = ''; if(V.s === 'refill') render();
+  try {
+    const d = await post({ action:'staffRefillData', by: user.name, userHash: user.hash, location: curLoc() });
+    if(!d || !d.success) throw new Error((d && d.error) || 'Réponse invalide');
+    RFD.data = d; ls('es_refill_cache', JSON.stringify(d)); online = true;
+  } catch(e){
+    const c = lsj('es_refill_cache', null);
+    if(c && c.location === curLoc() && localDay(c.generatedAt) === todayStr()) RFD.data = c;
+    RFD.err = /Failed to fetch|NetworkError|Load failed/i.test(e.message || '') ? 'Pas de réseau : la liste est peut-être incomplète. Scannez quand même ce que vous mettez en rayon.' : (/Unknown|action/i.test(e.message || '') ? 'Collez « LATEST - Code GS » et redéployez.' : e.message);
+  }
+  RFD.busy = false; if(V.s === 'refill') render();
+}
+function openRefill(){ rfDraft(); rfSave(); go({ s:'refill' }); rfLoad(); }
+// Zones à faire, dans l'ordre du plan (les zones sans plan à la fin).
+function rfZones(){
+  const d = RFD.data, loc = curLoc(), order = zoneList(loc).map(z => z.c);
+  const zs = ((d && d.zones) || []).filter(z => (z.sold || []).length || (z.drawers || []).some(dr => dr.items.length));
+  const known = {}; zs.forEach(z => known[z.zone] = 1);
+  (RF ? RF.lines : []).forEach(l => { if(!known[l.zone]){ known[l.zone] = 1; zs.push({ zone: l.zone, sold: [], drawers: [] }); } });
+  return zs.sort((a, b) => { const ia = order.indexOf(a.zone), ib = order.indexOf(b.zone); return (ia < 0 ? 9999 : ia) - (ib < 0 ? 9999 : ib); });
+}
+function rfDone(zone, bc){
+  const k = bkey(bc), srv = (RFD.data && RFD.data.done && RFD.data.done[zone + '||' + k]) || 0;
+  return srv + RF.lines.filter(l => l.zone === zone && bkey(l.barcode) === k).reduce((a, l) => a + l.qty, 0);
+}
+// Ce qui reste dans un tiroir (Sheet − ce qu'on vient de scanner ici).
+function rfDrawerLeft(dr, bc){
+  const k = bkey(bc), it = dr.items.find(i => bkey(i.barcode) === k); if(!it) return 0;
+  return Math.max(0, it.qty - RF.lines.filter(l => l.drawer === dr.spot && bkey(l.barcode) === k).reduce((a, l) => a + l.qty, 0));
+}
+function rfInDrawer(z, bc){ return (z.drawers || []).reduce((a, dr) => a + rfDrawerLeft(dr, bc), 0); }
+function rfHTML(){
+  rfDraft();
+  const loc = curLoc(), zs = rfZones(), act = RF.zone;
+  let h = `<div class="card"><div class="scanin"><input id="rfscan" inputmode="text" autocomplete="off" placeholder="${act ? 'Scannez ce que vous mettez en rayon' : 'Scannez l’étiquette de la zone'}"><button id="rfok">OK</button><button class="cam" id="rfcam" aria-label="Appareil photo">📷</button></div>
+    <div class="sub" style="margin-top:8px">${act ? `Zone <b>${esc(act)}</b> : prenez dans le tiroir, mettez en rayon, <b>scannez chaque article</b>. Pas le même ? Mettez ce qu’il y a et scannez-le. Les nouveaux derrière.` : 'Touchez une zone pour commencer.'}</div></div>`;
+  if(RFD.err) h += `<div class="notice warn">${esc(RFD.err)}</div>`;
+  if(RFD.busy && !RFD.data) return h + `<p class="sub">Chargement…</p>`;
+  if(!zs.length) return h + `<div class="notice ok">Rien de vendu aujourd’hui avec un tiroir à vider. Bonne soirée !</div>`;
+  zs.forEach(z => {
+    const on = z.zone === act, ph = zonePhoto(loc, z.zone);
+    const need = (z.sold || []).reduce((a, it) => a + it.qty, 0);
+    // un produit de remplacement (autre parfum…) compte aussi pour la zone
+    const srvDone = Object.keys((RFD.data && RFD.data.done) || {}).filter(k => k.indexOf(z.zone + '||') === 0).reduce((a, k) => a + RFD.data.done[k], 0);
+    const done = Math.min(need, srvDone + RF.lines.filter(l => l.zone === z.zone).reduce((a, l) => a + l.qty, 0));
+    const extra = RF.lines.filter(l => l.zone === z.zone && !(z.sold || []).some(s => bkey(s.barcode) === bkey(l.barcode)));
+    h += `<div class="rz ${on ? 'on' : ''}"><button class="hd" data-rfz="${esc(z.zone)}">${ph ? `<img src="${esc(ph)}" alt="" onerror="this.remove()">` : ''}<div><b>${esc(z.zone === '?' ? 'Sans zone' : z.zone)}</b><div class="sub">${need ? need + ' vendu(s) aujourd’hui' : 'Tiroir'}</div></div><span class="pg" style="color:${need && done >= need ? 'var(--ok)' : 'var(--ink)'}">${need ? (done >= need ? '✓ ' : '') + done + '/' + need : ''}</span></button>`;
+    if(on){
+      h += `<div class="bd">` + (z.sold || []).map(it => {
+        const d = rfDone(z.zone, it.barcode), inD = rfInDrawer(z, it.barcode), nm = it.name || nameOf(it.barcode) || it.barcode;
+        return `<div class="ri"><div class="th">${imgTag(picOf({ barcode: it.barcode }), initials(nm, it.barcode))}</div>
+          <div class="nm">${esc(nm)}<small class="${inD ? 'ok' : 'no'}">${d >= it.qty ? '✓ remis' : inD ? 'Dans le tiroir : ' + inD : 'Pas dans le tiroir → mettez autre chose'}</small></div>
+          <div class="n" style="color:${d >= it.qty ? 'var(--ok)' : 'var(--ink)'}">${d}/${it.qty}</div></div>`;
+      }).join('') + extra.map(l => `<div class="ri"><div class="th">${imgTag(picOf({ barcode: l.barcode }), initials(l.name, l.barcode))}</div><div class="nm">${esc(l.name || l.barcode)}<small class="ok">Ajouté en rayon</small></div><div class="n">+${l.qty}</div></div>`).join('')
+        + (z.drawers || []).map(dr => { const em = RF.empty.some(e => e.drawer === dr.spot) || (dr.emptyAt && localDay(dr.emptyAt) === todayStr());
+            return `<button class="ghost" data-rfe="${esc(dr.spot)}" style="${em ? 'background:var(--bad-soft);color:var(--bad)' : ''}">${em ? '✓ ' : ''}${esc(dr.spot.replace(z.zone + '-', ''))} vide${em ? ' (signalé)' : ' ?'}</button>`; }).join('')
+        + `</div>`;
+    }
+    h += `</div>`;
+  });
+  return h;
+}
+function bindRf(){
+  const inp = $('#rfscan');
+  const take = raw => { raw = String(raw || '').trim(); if(!raw) return;
+    const sh = parseShelf(raw);
+    if(sh){ if(sh.loc !== curLoc()){ beep(false); toast('Étiquette d’un autre magasin.'); return; } beep(true); RF.zone = sh.zone; rfSave(); render(); return; }
+    if(!/^\d{3,14}$/.test(raw)){ beep(false); toast('Code illisible : vérifiez la langue du clavier et rescannez.'); return; }
+    if(!RF.zone){ beep(false); toast('Touchez d’abord une zone (ou scannez son étiquette).'); return; }
+    rfAdd(aliasOf(raw));
+  };
+  inp.onkeydown = e => { if(e.key === 'Enter'){ e.preventDefault(); const v = inp.value; inp.value = ''; take(v); } };
+  $('#rfok').onclick = () => { const v = inp.value; inp.value = ''; take(v); };
+  $('#rfcam').onclick = () => openCamera(code => take(code), true);
+  document.querySelectorAll('[data-rfz]').forEach(b => b.onclick = () => { RF.zone = RF.zone === b.dataset.rfz ? '' : b.dataset.rfz; rfSave(); render(); });
+  document.querySelectorAll('[data-rfe]').forEach(b => b.onclick = () => {
+    const sp = b.dataset.rfe, i = RF.empty.findIndex(e => e.drawer === sp);
+    if(i === -1) RF.empty.push({ zone: RF.zone, drawer: sp }); else RF.empty.splice(i, 1);
+    rfSave(); render();
+  });
+  const n = RF.lines.reduce((a, l) => a + l.qty, 0);
+  $('#foot').innerHTML = `<div class="foot"><button class="go ok" id="rffin" ${n || RF.empty.length ? '' : 'disabled'}>Terminé ✓ ${n ? '(' + n + ' remis)' : ''}</button></div>`;
+  $('#rffin').onclick = rfFinish;
+  setTimeout(() => inp.focus({ preventScroll: true }), 50);
+}
+function rfAdd(bc){
+  const z = rfZones().find(x => x.zone === RF.zone) || { zone: RF.zone, sold: [], drawers: [] };
+  const k = bkey(bc);
+  const dr = (z.drawers || []).find(d => rfDrawerLeft(d, bc) > 0);
+  const sold = (z.sold || []).find(s => bkey(s.barcode) === k);
+  const name = nameOf(bc) || (sold && sold.name) || ((z.drawers || []).map(d => (d.items.find(i => bkey(i.barcode) === k) || {}).name).find(Boolean)) || '';
+  const ex = RF.lines.find(l => l.zone === RF.zone && bkey(l.barcode) === k && l.drawer === (dr ? dr.spot : ''));
+  if(ex) ex.qty++; else RF.lines.push({ zone: RF.zone, drawer: dr ? dr.spot : '', barcode: bc, name, qty: 1 });
+  rfSave(); beep(true);
+  toast(sold ? '✓ ' + (name || bc) + ' · ' + rfDone(RF.zone, bc) + '/' + sold.qty : '✓ Ajouté en rayon : ' + (name || bc));
+  render();
+}
+function rfFinish(){
+  const n = RF.lines.reduce((a, l) => a + l.qty, 0);
+  const left = rfZones().reduce((a, z) => a + (z.sold || []).filter(s => rfDone(z.zone, s.barcode) < s.qty && rfInDrawer(z, s.barcode) > 0).length, 0);
+  openSheet(`<h3>Terminer le réassort ?</h3><div class="card" style="text-align:center;font-size:22px;font-weight:900">${n} article(s) remis en rayon${RF.empty.length ? '<br>' + RF.empty.length + ' tiroir(s) vide(s)' : ''}</div>
+    ${left ? `<div class="notice warn">${left} produit(s) vendu(s) sont encore dans un tiroir. Vous pouvez revenir les mettre.</div>` : ''}
+    <button class="go ok" id="rfy">Oui, envoyer</button><button class="ghost" id="rfn">Revenir</button>`, () => {
+    $('#rfn').onclick = closeSheet;
+    $('#rfy').onclick = () => {
+      if(!user){ closeSheet(); return lock(); }
+      QUEUE.push({ kind:'refill', by: user.name, hash: user.hash, body: { opId: rid('rf'), location: RF.loc, at: new Date().toISOString(), lines: RF.lines, empty: RF.empty } });
+      saveQueue();
+      // ce qui vient d'être envoyé compte comme « déjà fait » jusqu'au prochain chargement
+      if(RFD.data){ RFD.data.done = RFD.data.done || {}; RF.lines.forEach(l => { const k = l.zone + '||' + bkey(l.barcode); RFD.data.done[k] = (RFD.data.done[k] || 0) + l.qty; });
+        (RFD.data.zones || []).forEach(z => (z.drawers || []).forEach(dr => dr.items.forEach(it => { it.qty = rfDrawerLeft(dr, it.barcode); }))); }
+      RF = { day: todayStr(), loc: curLoc(), zone: '', lines: [], empty: [] }; rfSave();
+      closeSheet(); toast(online ? '✅ Réassort envoyé. Merci !' : '✅ Gardé sur le téléphone, il partira avec le réseau.');
+      flush(); history.back();
+    };
+  });
+}
 
 // ══ 🆘 CAISSE DE SECOURS (8 déc.) ══════════════════════════════════════
 // Le plus simple possible : scanner → l'article entre dans le panier au prix du magasin
