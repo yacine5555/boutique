@@ -417,6 +417,12 @@ async function flush(){
         const d = await post({ action:'staffCustomerAsk', by: o.by, userHash: o.hash, opId: o.opId, location: o.location, name: o.name, qty: o.qty, dataUrl: o.dataUrl || '' });
         if(d && d.success) QUEUE = QUEUE.filter(x => x !== o);
         else if(d && d.error){ if(/Unknown action|Invalid/i.test(d.error)){ toast('Demande gardée sur le téléphone : le Sheet n’est pas encore à jour.'); break; } toast(d.error); QUEUE = QUEUE.filter(x => x !== o); }
+      } else if(o.kind === 'tf'){
+        const pos = posLink();
+        if(!pos.url){ o.err = 'Lien de la caisse manquant'; continue; }
+        const d = await post2(pos.url, Object.assign({ key: pos.key, action:'saveTransfer' }, o.t));
+        if(d && d.ok) QUEUE = QUEUE.filter(x => x !== o);
+        else { o.err = (d && d.error) || 'refusé'; if(!o.told){ toast('📦 Transfert gardé sur le téléphone : ' + o.err); o.told = 1; } }
       } else if(o.kind === 'maman'){
         const d = await post(Object.assign({ action:'mamanSale', by: o.by, userHash: o.hash }, o.body));
         if(d && d.success){ QUEUE = QUEUE.filter(x => x !== o); MAM.at = 0; }
@@ -460,6 +466,7 @@ function render(){
   else if(V.s === 'count'){ t.innerHTML = C ? esc(C.zone) + ' · ' + esc(spotLabel(C.loc, C.zone, C.spot)) + '<small>' + esc(locName(C.loc)) + '</small>' : 'Compter'; m.innerHTML = countHTML(); bindCount(); }
   else if(V.s === 'valider'){ t.innerHTML = '✅ À valider<small>Comptages du personnel</small>'; m.innerHTML = valHTML(); bindVal(); }
   else if(V.s === 'mventes'){ t.innerHTML = '💰 Ventes du jour<small>' + esc(new Date().toLocaleDateString('fr-FR', { weekday:'long', day:'numeric', month:'long' })) + '</small>'; m.innerHTML = mamVentesHTML(); bindMamVentes(); }
+  else if(V.s === 'mtf'){ t.innerHTML = '📦 Transfert<small>' + (MTF.from && MTF.to ? esc(tfName(MTF.from)) + ' → ' + esc(tfName(MTF.to)) : 'D’où vers où ?') + '</small>'; m.innerHTML = mtfHTML(); bindMtf(); }
   else if(V.s === 'mstore'){ t.innerHTML = '🧾 Encaisser<small>Les articles sortent de quel magasin ?</small>'; m.innerHTML = mStoreHTML(); bindMStore(); }
   else if(V.s === 'mencaisser'){ t.innerHTML = '🧾 Encaisser<small>Vente sans caissière</small>'; m.innerHTML = encHTML(); bindEnc(); }
   else if(V.s === 'precision'){ t.innerHTML = '🎯 Précision<small>Comptages validés</small>'; m.innerHTML = accHTML(); bindAcc(); }
@@ -476,7 +483,9 @@ function isAdmin(){ return user && user.role === 'Admin'; }
 function isMaman(){ return user && user.role === 'Maman'; }
 function mamanTiles(){
   return `<button class="big" data-act="mventes" style="background:#0f7b4f"><span>💰</span><div>Ventes du jour<small>Balkuy et Ouaga 2000, en direct</small></div></button>
-    <button class="big" data-act="mencaisser" style="background:#b45309"><span>🧾</span><div>Encaisser<small>Scanner les articles du client</small></div></button>`;
+    <button class="big" data-act="mencaisser" style="background:#b45309"><span>🧾</span><div>Encaisser<small>Scanner les articles du client</small></div></button>
+    <button class="big" data-act="mtf" style="background:#1d4ed8"><span>📦</span><div>Transfert<small>J’emporte des articles d’un endroit à l’autre</small></div></button>
+    <button class="big" data-act="mctl" style="background:#6d28d9"><span>🔍</span><div>Contrôle d’étagère<small>Compter une étagère sans voir le stock</small></div></button>`;
 }
 function mamanHomeHTML(){
   let h = `<div class="sub" style="font-size:18px;margin:0 0 12px">Bonjour ${esc(user.name)} 👋</div>` + mamanTiles();
@@ -535,6 +544,8 @@ function homeHTML(){
 function bindHome(){
   const mv = document.querySelector('[data-act="mventes"]'); if(mv) mv.onclick = () => { go({ s:'mventes' }); loadMam(true); };
   const me = document.querySelector('[data-act="mencaisser"]'); if(me) me.onclick = () => go({ s:'mstore' });
+  const mt = document.querySelector('[data-act="mtf"]'); if(mt) mt.onclick = () => { MTF = { from:'', to:'', stock:null, lines:{}, q:'', busy:false, err:'' }; go({ s:'mtf' }); };
+  const mc = document.querySelector('[data-act="mctl"]'); if(mc) mc.onclick = () => { const l = ls('es_mloc') || curLoc(); ls('es_loc', l); go({ s:'pick', loc: l }); };
   if(isMaman()){ if(QUEUE.length && online) flush(); return; }
   const r = document.querySelector('[data-act="resume"]'); if(r) r.onclick = () => go({ s:'count' });
   document.querySelector('[data-act="count"]').onclick = () => { if(C && C.items.length) return askDrop(() => go({ s:'pick' })); C = null; saveDraft(); go({ s:'pick' }); };
@@ -994,6 +1005,98 @@ function mamVentesHTML(){
 function bindMamVentes(){
   document.querySelectorAll('[data-mloc]').forEach(b => b.onclick = () => { go({ s:'mventes', loc: b.dataset.mloc }); });
   const r = document.querySelector('[data-act="mref"]'); if(r) r.onclick = e => { e.preventDefault(); loadMam(true); };
+}
+
+// ── 📦 Transfert (9 déc.) : Maman emporte des articles d'un endroit à l'autre ──
+// Même transfert que le 🔄 du Scanner (POS RECEIVER saveTransfer, statut « transit ») :
+// le stock quitte la source tout de suite ; le magasin d'arrivée reçoit à l'aveugle sur sa caisse.
+let MTF = { from:'', to:'', stock:null, lines:{}, q:'', busy:false, err:'' };
+const tfName = l => l === 'Warehouse' ? 'Entrepôt' : locName(l);
+async function mtfLoad(){
+  MTF.busy = true; MTF.err = ''; render();
+  try {
+    const d = await api({ action:'getZoneStock', location: MTF.from });
+    if(!d || !d.success) throw new Error((d && d.error) || 'Réponse invalide');
+    const by = {};
+    Object.keys(d.zones || {}).forEach(z => (d.zones[z].items || []).forEach(it => { const k = bkey(it.barcode); if(!k) return; const e = by[k] = by[k] || { barcode: String(it.barcode), name: it.name || nameOf(it.barcode) || '', qty: 0, zones: [] }; e.qty += Number(it.qty) || 0; if(e.zones.indexOf(z) < 0) e.zones.push(z); }));
+    MTF.stock = Object.keys(by).map(k => by[k]).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  } catch(e){ MTF.err = /fetch|Network|Load failed/i.test(e.message) ? 'Pas de réseau : vous pouvez scanner les articles quand même.' : e.message; MTF.stock = MTF.stock || []; }
+  MTF.busy = false; render();
+}
+function mtfAdd(raw){
+  const code = aliasOf(String(raw || '').trim());
+  if(!/^\d{3,14}$/.test(code)){ beep(false); toast('Code illisible. Rescannez.'); return; }
+  const k = bkey(code), st = (MTF.stock || []).find(x => bkey(x.barcode) === k);
+  const l = MTF.lines[k] = MTF.lines[k] || { barcode: st ? st.barcode : code, name: (st && st.name) || nameOf(code) || '', qty: 0 };
+  l.qty++; beep(true); render();
+}
+function mtfHTML(){
+  if(!MTF.from || !MTF.to){
+    const all = ['Warehouse', 'Store 1', 'Store 2'];
+    return `<div class="sect">1 · D’où partent les articles ?</div><div class="bigpick">${all.map(l => `<button data-tff="${l}" class="${MTF.from === l ? 'on' : ''}">${esc(tfName(l))}</button>`).join('')}</div>` +
+      (MTF.from ? `<div class="sect">2 · Où vont-ils ?</div><div class="bigpick">${all.filter(l => l !== MTF.from).map(l => `<button data-tft="${l}">${esc(tfName(l))}</button>`).join('')}</div>` : '') +
+      mtfHistory();
+  }
+  const n = Object.keys(MTF.lines).reduce((a, k) => a + MTF.lines[k].qty, 0);
+  let h = `<div class="card"><div class="scanin"><input id="tfscan" inputmode="numeric" autocomplete="off" placeholder="Scannez chaque article (1 scan = 1)"><button id="tfok">OK</button><button class="cam" id="tfcam" aria-label="Appareil photo">📷</button></div></div>`;
+  const chosen = Object.keys(MTF.lines).filter(k => MTF.lines[k].qty > 0);
+  if(chosen.length) h += `<div class="sect">J’emporte (${n})</div>` + chosen.map(k => mtfRow(MTF.lines[k], k, true)).join('');
+  if(MTF.err) h += `<div class="notice warn">${esc(MTF.err)}</div>`;
+  if(MTF.busy) h += `<div class="notice ok">Chargement de ce qu’il y a à ${esc(tfName(MTF.from))}…</div>`;
+  if(MTF.stock){
+    const q = MTF.q.trim().toLowerCase();
+    const list = MTF.stock.filter(x => !MTF.lines[bkey(x.barcode)] || !MTF.lines[bkey(x.barcode)].qty).filter(x => !q || String(x.name).toLowerCase().includes(q) || String(x.barcode).includes(q));
+    h += `<div class="sect">À ${esc(tfName(MTF.from))} (dernier comptage)</div><input id="tfq" class="mtotal" style="font-size:18px;font-weight:600;text-align:left" placeholder="🔎 Chercher un produit…" value="${esc(MTF.q)}">`;
+    h += list.slice(0, 60).map(x => mtfRow(x, bkey(x.barcode), false)).join('') + (list.length > 60 ? `<p class="sub" style="text-align:center">${list.length - 60} autre(s) : tapez une partie du nom.</p>` : '') + (!list.length ? '<p class="sub" style="text-align:center">Rien trouvé.</p>' : '');
+  }
+  h += `<div style="height:90px"></div><div style="position:fixed;left:0;right:0;bottom:0;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:var(--bg,#fff);box-shadow:0 -2px 10px rgba(0,0,0,.12)"><button class="go ok" id="tfgo" style="font-size:22px;margin:0" ${n ? '' : 'disabled'}>✔ Je pars avec ${n} article(s)</button></div>`;
+  return h;
+}
+function mtfRow(x, k, chosen){
+  const l = MTF.lines[k], src = imgOf(x.barcode);
+  return `<div class="mitem"><div class="mp">${imgTag(src, initials(x.name, x.barcode))}</div><div class="mn">${esc(x.name || x.barcode)}${bcHTML(x.barcode)}${!chosen && x.qty ? `<small class="sub">${fmt(x.qty)} au dernier comptage</small>` : ''}</div>
+    <div class="qty"><button data-tfm="${esc(k)}" aria-label="Moins">−</button><b style="min-width:28px;text-align:center">${l ? l.qty : 0}</b><button data-tfp="${esc(k)}" aria-label="Plus">+</button></div></div>`;
+}
+function mtfHistory(){
+  const mine = lsj('es_mtf', []);
+  const wait = QUEUE.filter(o => o.kind === 'tf').length;
+  if(!mine.length && !wait) return '';
+  return `<div class="sect">Mes derniers transferts</div>` + (wait ? `<div class="notice warn">${wait} ligne(s) pas encore envoyée(s) (réseau).</div>` : '') +
+    mine.slice(0, 8).map(g => `<div class="rq"><span>📦</span><div><b>${esc(tfName(g.from))} → ${esc(tfName(g.to))}</b> · ${g.n} article(s)<small>${esc(g.date)} ${esc(g.time)} · à recevoir à ${esc(tfName(g.to))}</small></div></div>`).join('');
+}
+function bindMtf(){
+  document.querySelectorAll('[data-tff]').forEach(b => b.onclick = () => { MTF.from = b.dataset.tff; MTF.to = ''; render(); });
+  document.querySelectorAll('[data-tft]').forEach(b => b.onclick = () => { MTF.to = b.dataset.tft; MTF.lines = {}; MTF.q = ''; render(); mtfLoad(); });
+  const inp = $('#tfscan'); if(!inp) return;
+  inp.onkeydown = e => { if(e.key === 'Enter'){ e.preventDefault(); const v = inp.value; inp.value = ''; mtfAdd(v); } };
+  $('#tfok').onclick = () => { const v = inp.value; inp.value = ''; mtfAdd(v); };
+  $('#tfcam').onclick = () => openCamera(code => mtfAdd(code), false);
+  const q = $('#tfq'); if(q) q.oninput = () => { MTF.q = q.value; const pos = q.selectionStart; render(); const q2 = $('#tfq'); if(q2){ q2.focus(); try { q2.setSelectionRange(pos, pos); } catch(e){} } };
+  document.querySelectorAll('[data-tfp]').forEach(b => b.onclick = () => { const k = b.dataset.tfp; const st = (MTF.stock || []).find(x => bkey(x.barcode) === k); const l = MTF.lines[k] = MTF.lines[k] || { barcode: st ? st.barcode : k, name: st ? st.name : '', qty: 0 }; l.qty++; render(); });
+  document.querySelectorAll('[data-tfm]').forEach(b => b.onclick = () => { const l = MTF.lines[b.dataset.tfm]; if(l){ l.qty = Math.max(0, l.qty - 1); render(); } });
+  $('#tfgo').onclick = () => {
+    const lines = Object.keys(MTF.lines).map(k => MTF.lines[k]).filter(l => l.qty > 0);
+    const n = lines.reduce((a, l) => a + l.qty, 0); if(!n) return;
+    openSheet(`<h3>Vous partez avec ${n} article(s) ?</h3><div class="card" style="text-align:center;font-size:22px;font-weight:800">${esc(tfName(MTF.from))} → ${esc(tfName(MTF.to))}</div>
+      <div class="sub">Le stock quitte ${esc(tfName(MTF.from))} maintenant. ${esc(tfName(MTF.to))} les reçoit sur sa caisse à l’arrivée.</div>
+      <button class="go ok" id="tfy" style="font-size:22px">Oui, je pars avec</button><button class="ghost" id="tfn">Corriger</button>`, () => {
+      $('#tfn').onclick = closeSheet;
+      $('#tfy').onclick = () => {
+        const now = new Date(), ms = now.getTime(), grp = 'G' + ms.toString(36) + 'MAM', gid = 'TR-M' + String(now.getMonth() + 1).padStart(2, '0') + String(now.getDate()).padStart(2, '0') + String(now.getHours()).padStart(2, '0') + String(now.getMinutes()).padStart(2, '0');
+        const date = frDate(now), time = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+        lines.forEach((l, i) => {
+          const rec = { uid: grp + '-' + i, grp, gid, id: gid, ts: now.toISOString(), sentTs: now.toISOString(), date, time, from: MTF.from, to: MTF.to, fulfiller: MTF.from,
+            barcode: String(l.barcode), name: l.name || '', qty: l.qty, notes: 'Transfert porté par ' + user.name, by: user.name, status: 'transit', qtyReceived: null, zoneIn: 'Non placé', noStock: false, upd: ms };
+          QUEUE.push({ kind:'tf', t: { uid: rec.uid, upd: ms, id: gid, status: 'transit', from: rec.from, to: rec.to, barcode: rec.barcode, name: rec.name, qty: rec.qty, qtyReceived: '', by: rec.by, receivedBy: '', date, json: JSON.stringify(rec) } });
+        });
+        saveQueue();
+        const hist = lsj('es_mtf', []); hist.unshift({ from: MTF.from, to: MTF.to, n, date, time, gid }); ls('es_mtf', JSON.stringify(hist.slice(0, 30)));
+        closeSheet(); MTF = { from:'', to:'', stock:null, lines:{}, q:'', busy:false, err:'' };
+        go({ s:'home' }); toast('✅ Transfert enregistré. Bonne route !'); flush();
+      };
+    });
+  };
+  setTimeout(() => inp.focus({ preventScroll: true }), 40);
 }
 
 // 9 déc. : Encaisser = choisir le magasin → la caisse de secours (scan, prix du magasin, Virement, vraie vente).
