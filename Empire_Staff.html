@@ -184,6 +184,7 @@ main{padding:14px 14px calc(110px + env(safe-area-inset-bottom));max-width:640px
 .vtab td.dec{font-weight:800;color:var(--ok);font-size:16px;line-height:1.1}.vtab td.dec small{display:block;font-size:11px;font-weight:600;color:var(--muted)}
 .pick{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.pick button{flex:1 1 40%;padding:16px 8px;font-size:18px;font-weight:800;border-radius:14px;border:2px solid var(--line);background:var(--card,#fff)}
 .numin{display:flex;gap:8px;align-items:center;justify-content:center;margin:10px 0}.numin input{width:110px;font-size:30px;text-align:center;padding:10px;border-radius:14px;border:2px solid var(--line)}.numin button{width:56px;height:56px;font-size:28px;border-radius:14px;border:0;background:var(--sunk)}
+.motb{border-radius:var(--r);padding:14px 16px;margin:0 0 12px;background:#fff7ed;border:3px solid #f59e0b}.motb .mh{font-weight:800;font-size:17px;margin-bottom:6px}.motb .mtx{font-size:19px;line-height:1.35;white-space:pre-wrap}.motb img{max-width:100%;max-height:260px;border-radius:12px;margin-top:8px;display:block}
 .mcard{display:block;width:100%;text-align:left;border:0;border-radius:var(--r);padding:18px;margin:0 0 14px;background:var(--card,#fff);box-shadow:0 1px 4px rgba(0,0,0,.08)}
 .mcard .mt{font-size:22px;font-weight:800}.mcard .mbig{font-size:44px;font-weight:900;line-height:1.1;margin:6px 0}.mcard .msub{font-size:16px;color:var(--muted)}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.chips span{background:var(--sunk);border-radius:99px;padding:5px 11px;font-size:15px;font-weight:700}
@@ -417,6 +418,10 @@ async function flush(){
         const d = await post({ action:'staffCustomerAsk', by: o.by, userHash: o.hash, opId: o.opId, location: o.location, name: o.name, qty: o.qty, dataUrl: o.dataUrl || '' });
         if(d && d.success) QUEUE = QUEUE.filter(x => x !== o);
         else if(d && d.error){ if(/Unknown action|Invalid/i.test(d.error)){ toast('Demande gardée sur le téléphone : le Sheet n’est pas encore à jour.'); break; } toast(d.error); QUEUE = QUEUE.filter(x => x !== o); }
+      } else if(o.kind === 'mot' || o.kind === 'motread'){
+        const d = await post(Object.assign({ action: o.kind === 'mot' ? 'motSend' : 'motRead', by: o.by, userHash: o.hash }, o.body));
+        if(d && d.success){ QUEUE = QUEUE.filter(x => x !== o); MOT.at = 0; }
+        else if(d && d.error){ if(/Unknown action|Invalid/i.test(d.error)){ o.err = 'Sheet pas à jour'; if(!o.told){ toast('📝 Gardé sur le téléphone : le Sheet n’est pas encore à jour (Mots.gs).'); o.told = 1; } } else { toast(d.error); QUEUE = QUEUE.filter(x => x !== o); } }
       } else if(o.kind === 'tf'){
         const pos = posLink();
         if(!pos.url){ o.err = 'Lien de la caisse manquant'; continue; }
@@ -466,6 +471,7 @@ function render(){
   else if(V.s === 'count'){ t.innerHTML = C ? esc(C.zone) + ' · ' + esc(spotLabel(C.loc, C.zone, C.spot)) + '<small>' + esc(locName(C.loc)) + '</small>' : 'Compter'; m.innerHTML = countHTML(); bindCount(); }
   else if(V.s === 'valider'){ t.innerHTML = '✅ À valider<small>Comptages du personnel</small>'; m.innerHTML = valHTML(); bindVal(); }
   else if(V.s === 'mventes'){ t.innerHTML = '💰 Ventes du jour<small>' + esc(new Date().toLocaleDateString('fr-FR', { weekday:'long', day:'numeric', month:'long' })) + '</small>'; m.innerHTML = mamVentesHTML(); bindMamVentes(); }
+  else if(V.s === 'mmot'){ t.innerHTML = '📝 Mot au personnel<small>Balkuy, Ouaga 2000 ou les deux</small>'; m.innerHTML = motHTML(); bindMot(); }
   else if(V.s === 'mtf'){ t.innerHTML = '📦 Transfert<small>' + (MTF.from && MTF.to ? esc(tfName(MTF.from)) + ' → ' + esc(tfName(MTF.to)) : 'D’où vers où ?') + '</small>'; m.innerHTML = mtfHTML(); bindMtf(); }
   else if(V.s === 'mstore'){ t.innerHTML = '🧾 Encaisser<small>Les articles sortent de quel magasin ?</small>'; m.innerHTML = mStoreHTML(); bindMStore(); }
   else if(V.s === 'mencaisser'){ t.innerHTML = '🧾 Encaisser<small>Vente sans caissière</small>'; m.innerHTML = encHTML(); bindEnc(); }
@@ -485,7 +491,8 @@ function mamanTiles(){
   return `<button class="big" data-act="mventes" style="background:#0f7b4f"><span>💰</span><div>Ventes du jour<small>Balkuy et Ouaga 2000, en direct</small></div></button>
     <button class="big" data-act="mencaisser" style="background:#b45309"><span>🧾</span><div>Encaisser<small>Scanner les articles du client</small></div></button>
     <button class="big" data-act="mtf" style="background:#1d4ed8"><span>📦</span><div>Transfert<small>J’emporte des articles d’un endroit à l’autre</small></div></button>
-    <button class="big" data-act="mctl" style="background:#6d28d9"><span>🔍</span><div>Contrôle d’étagère<small>Compter une étagère sans voir le stock</small></div></button>`;
+    <button class="big" data-act="mctl" style="background:#6d28d9"><span>🔍</span><div>Contrôle d’étagère<small>Compter une étagère sans voir le stock</small></div></button>
+    <button class="big" data-act="mmot" style="background:#be185d"><span>📝</span><div>Mot au personnel<small>Un message (et une photo) pour un magasin</small></div></button>`;
 }
 function mamanHomeHTML(){
   let h = `<div class="sub" style="font-size:18px;margin:0 0 12px">Bonjour ${esc(user.name)} 👋</div>` + mamanTiles();
@@ -497,7 +504,7 @@ function homeHTML(){
   // 8 déc. (après-midi) : ordre = magasin → comptage du matin → demandes → « À vérifier » (une bannière) → le reste.
   // Tout ce qui est à faire ne montre que le magasin choisi en haut.
   if(isMaman()) return mamanHomeHTML();
-  let h = storeSwitch();
+  let h = storeSwitch() + motBanners();
   if(!online) h += `<div class="notice warn">Pas de réseau : vous pouvez compter quand même. Tout part dès que le réseau revient.</div>`;
   if(C && (C.items.length || C.spot)) h += `<button class="big okc" data-act="resume"><span>⏯</span><div>Reprendre ${esc(C.zone)}<small>${esc(spotLabel(C.loc, C.zone, C.spot))} · ${C.items.length} produit(s) déjà scanné(s)</small></div></button>`;
   // 🌅 comptage du matin
@@ -545,6 +552,8 @@ function bindHome(){
   const mv = document.querySelector('[data-act="mventes"]'); if(mv) mv.onclick = () => { go({ s:'mventes' }); loadMam(true); };
   const me = document.querySelector('[data-act="mencaisser"]'); if(me) me.onclick = () => go({ s:'mstore' });
   const mt = document.querySelector('[data-act="mtf"]'); if(mt) mt.onclick = () => { MTF = { from:'', to:'', stock:null, lines:{}, q:'', busy:false, err:'' }; go({ s:'mtf' }); };
+  const mm = document.querySelector('[data-act="mmot"]'); if(mm) mm.onclick = () => { MOT.draft = { stores: [], text: '', photo: '' }; go({ s:'mmot' }); loadMots(true); };
+  document.querySelectorAll('[data-motread]').forEach(b => b.onclick = () => motRead(b.dataset.motread));
   const mc = document.querySelector('[data-act="mctl"]'); if(mc) mc.onclick = () => { const l = ls('es_mloc') || curLoc(); ls('es_loc', l); go({ s:'pick', loc: l }); };
   if(isMaman()){ if(QUEUE.length && online) flush(); return; }
   const r = document.querySelector('[data-act="resume"]'); if(r) r.onclick = () => go({ s:'count' });
@@ -1005,6 +1014,75 @@ function mamVentesHTML(){
 function bindMamVentes(){
   document.querySelectorAll('[data-mloc]').forEach(b => b.onclick = () => { go({ s:'mventes', loc: b.dataset.mloc }); });
   const r = document.querySelector('[data-act="mref"]'); if(r) r.onclick = e => { e.preventDefault(); loadMam(true); };
+}
+
+// ── 📝 Mot au personnel (9 déc.) ─────────────────────────────────
+// Maman / Admin écrivent (texte + photo) pour un magasin ou les deux ; en haut de l'accueil du
+// personnel jusqu'à « J'ai lu » (nom + heure gardés), pendant 3 jours. Sheet : « Mots au personnel ».
+let MOT = { at:0, busy:false, err:'', notes: lsj('es_mots', []), draft: { stores: [], text: '', photo: '' } };
+async function loadMots(force){
+  if(!user || MOT.busy || (!force && Date.now() - MOT.at < 300000)) return;
+  MOT.busy = true;
+  try {
+    const d = await post({ action:'motList', by: user.name, userHash: user.hash, location: curLoc() });
+    if(d && d.success){ MOT.notes = d.notes || []; MOT.err = ''; ls('es_mots', JSON.stringify(MOT.notes)); }
+    else if(d && d.error) MOT.err = /Unknown|Invalid/i.test(d.error) ? 'Le Sheet n’est pas encore à jour (Mots.gs à ajouter).' : d.error;
+  } catch(e){}
+  MOT.at = Date.now(); MOT.busy = false;
+  if(V.s === 'home' || V.s === 'mmot') render();
+}
+setInterval(() => { if(user && document.visibilityState === 'visible' && (V.s === 'home' || V.s === 'mmot')) loadMots(false); }, 120000);
+function motUnread(){
+  const pend = QUEUE.filter(o => o.kind === 'motread').map(o => o.body.id);
+  return (MOT.notes || []).filter(x => !x.mine && !x.read && pend.indexOf(x.id) === -1 && (isMaman() || isAdmin() ? false : x.stores.indexOf(curLoc()) !== -1));
+}
+function motBanners(){
+  if(user && Date.now() - MOT.at > 300000) setTimeout(() => loadMots(false), 0);
+  return motUnread().map(x => `<div class="motb"><div class="mh">📝 Mot de ${esc(x.by)} · ${esc(new Date(x.at).toLocaleString('fr-FR', { weekday:'short', hour:'2-digit', minute:'2-digit' }))}</div>${x.text ? `<div class="mtx">${esc(x.text)}</div>` : ''}${x.photo ? `<img src="${esc(driveThumb(x.photo))}" alt="">` : ''}<button class="go ok" data-motread="${esc(x.id)}" style="margin-top:10px">✔ J’ai lu</button></div>`).join('');
+}
+function motRead(id){
+  QUEUE.push({ kind:'motread', by: user.name, hash: user.hash, body: { id, at: new Date().toISOString() } }); saveQueue();
+  render(); flush();
+}
+function motHTML(){
+  const d = MOT.draft;
+  let h = `<div class="sect">1 · Pour quel magasin ?</div><div class="bigpick">${[['Store 1', locName('Store 1')], ['Store 2', locName('Store 2')], ['both', 'Les deux']].map(([k, l]) => { const on = k === 'both' ? d.stores.length === 2 : (d.stores.length === 1 && d.stores[0] === k); return `<button data-mst="${k}" class="${on ? 'on' : ''}">${esc(l)}</button>`; }).join('')}</div>
+    <div class="sect">2 · Le message</div><textarea id="mtext" class="mtotal" style="font-size:19px;font-weight:500;text-align:left;min-height:120px" placeholder="Écrivez votre message…">${esc(d.text)}</textarea>
+    <div class="sect">3 · Une photo ? (facultatif)</div><div class="mphotos">${d.photo ? `<div><img src="${d.photo}" alt=""><button class="x" data-act="mphx" aria-label="Retirer">✕</button></div>` : `<button class="add" data-act="mph" aria-label="Prendre une photo">📷</button>`}</div>
+    <button class="go ok" id="msend" style="font-size:22px">📤 Envoyer</button>`;
+  if(MOT.err) h += `<div class="notice warn">${esc(MOT.err)}</div>`;
+  const wait = QUEUE.filter(o => o.kind === 'mot').length;
+  if(wait) h += `<div class="notice warn">${wait} mot(s) pas encore envoyé(s).</div>`;
+  const mine = (MOT.notes || []);
+  if(mine.length) h += `<div class="sect">Derniers mots (3 jours)</div>` + mine.map(x => `<div class="card"><div class="sub">${esc(new Date(x.at).toLocaleString('fr-FR', { weekday:'short', day:'numeric', hour:'2-digit', minute:'2-digit' }))} · ${esc(x.by)} → ${esc(x.stores.map(locName).join(' + '))}</div>${x.text ? `<div style="font-size:17px;white-space:pre-wrap;margin:4px 0">${esc(x.text)}</div>` : ''}${x.photo ? `<img src="${esc(driveThumb(x.photo))}" alt="" style="max-width:100%;max-height:160px;border-radius:10px">` : ''}<div style="margin-top:6px;font-weight:700">${x.readers.length ? '✔ Lu par ' + x.readers.map(r => esc(r.name) + ' (' + esc(new Date(r.at).toLocaleTimeString('fr-FR', { hour:'2-digit', minute:'2-digit' })) + ')').join(', ') : '⏳ Personne ne l’a encore lu'}</div></div>`).join('');
+  return h;
+}
+function bindMot(){
+  const d = MOT.draft, keep = () => { const t = $('#mtext'); if(t) d.text = t.value; };
+  document.querySelectorAll('[data-mst]').forEach(b => b.onclick = () => { keep(); d.stores = b.dataset.mst === 'both' ? ['Store 1', 'Store 2'] : [b.dataset.mst]; render(); });
+  const ph = document.querySelector('[data-act="mph"]'); if(ph) ph.onclick = () => { keep(); snapPhoto(url => { d.photo = url; render(); }); };
+  const px = document.querySelector('[data-act="mphx"]'); if(px) px.onclick = () => { keep(); d.photo = ''; render(); };
+  $('#msend').onclick = () => {
+    keep();
+    if(!d.stores.length) return toast('Choisissez le magasin.');
+    if(!d.text.trim() && !d.photo) return toast('Écrivez un message ou prenez une photo.');
+    QUEUE.push({ kind:'mot', by: user.name, hash: user.hash, body: { opId: rid('mo'), stores: d.stores.slice(), text: d.text.trim(), photo: d.photo || '', at: new Date().toISOString() } });
+    saveQueue(); MOT.draft = { stores: [], text: '', photo: '' };
+    go({ s:'home' }); toast(online ? '📤 Mot envoyé.' : '📤 Gardé sur le téléphone, partira avec le réseau.'); flush();
+  };
+}
+function snapPhoto(cb){
+  const inp = $('#photoin'); inp.value = '';
+  inp.onchange = () => {
+    const f = inp.files && inp.files[0]; if(!f) return;
+    const img = new Image(), url = URL.createObjectURL(f);
+    img.onload = () => { const sc = Math.min(1, 900 / Math.max(img.width, img.height)), cv = document.createElement('canvas');
+      cv.width = Math.round(img.width * sc); cv.height = Math.round(img.height * sc);
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url); cb(cv.toDataURL('image/jpeg', 0.72)); };
+    img.onerror = () => toast('Photo illisible. Réessayez.');
+    img.src = url;
+  };
+  inp.click();
 }
 
 // ── 📦 Transfert (9 déc.) : Maman emporte des articles d'un endroit à l'autre ──
