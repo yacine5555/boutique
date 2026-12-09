@@ -267,7 +267,10 @@ let SECDONE = lsj('es_sec_done', []);
 const REFILL_PEOPLE = { 'Store 2': ['yacine', 'boly'], 'Store 1': ['amadou'] };
 const REFILL_HOUR = 19;
 let RF = lsj('es_refill', null);       // brouillon { day, loc, zone, lines:[{zone, drawer, barcode, name, qty}], empty:[{zone, drawer}] }
-let RFD = { data: null, busy: false, err: '' };  // ventes envoyées (les 200 dernières) pour « Aujourd'hui »                      // 🙋 On ne l'a pas du tout
+let RFD = { data: null, busy: false, err: '' };
+// 📦 Remplir les tiroirs (mer. + dim.)
+let FL = { data: null, busy: false, err: '', edit: {}, sent: false };
+let FLD = lsj('es_fill', null);       // brouillon { id, loc, lines:[{drawer, zone, barcode, name, qty}] } = ce qui est scanné dans les tiroirs  // ventes envoyées (les 200 dernières) pour « Aujourd'hui »                      // 🙋 On ne l'a pas du tout
 let DM = { days:90, list:null, err:'', busy:false };           // 🙋 Demandes des clients (responsable)
 let RQ = { loc:'', zone:'', spots:[], note:'', due:'Aujourd’hui', busy:false, list:null, err:'' };   // 📋 Demander un comptage
 
@@ -404,6 +407,10 @@ async function flush(){
           if(/illisible/i.test(d.error)) QUEUE = QUEUE.filter(x => x !== o);
           else { if(!o.fail) toast('📷 Photo gardée sur le téléphone : ' + d.error); o.fail = d.error; }
         }
+      } else if(o.kind === 'fill'){
+        const d = await post(Object.assign({ action:'staffDrawerFill', by: o.by, userHash: o.hash }, o.body));
+        if(d && d.success){ QUEUE = QUEUE.filter(x => x !== o); if(d.issues && d.issues.length) toast('Stock à vérifier : ' + d.issues[0]); }
+        else if(d && d.error){ if(/Unknown action|Invalid/i.test(d.error)){ toast('Remplissage gardé sur le téléphone : le Sheet n’est pas encore à jour.'); break; } toast(d.error); if(/Utilisateur|code|Réservé/i.test(d.error)) QUEUE = QUEUE.filter(x => x !== o); }
       } else if(o.kind === 'refill'){
         const d = await post(Object.assign({ action:'staffRefill', by: o.by, userHash: o.hash }, o.body));
         if(d && d.success) QUEUE = QUEUE.filter(x => x !== o);
@@ -477,6 +484,7 @@ function render(){
   else if(V.s === 'mencaisser'){ t.innerHTML = '🧾 Encaisser<small>Vente sans caissière</small>'; m.innerHTML = encHTML(); bindEnc(); }
   else if(V.s === 'precision'){ t.innerHTML = '🎯 Précision<small>Comptages validés</small>'; m.innerHTML = accHTML(); bindAcc(); }
   else if(V.s === 'lookup'){ t.innerHTML = '🔎 Le client demande<small>' + esc(locName(curLoc())) + '</small>'; m.innerHTML = lookHTML(); bindLook(); }
+  else if(V.s === 'fill'){ t.innerHTML = '📦 Remplir les tiroirs<small>' + esc(locName(curLoc())) + ' · entrepôt → tiroir</small>'; m.innerHTML = flHTML(); bindFl(); }
   else if(V.s === 'refill'){ t.innerHTML = '🌙 Réassort du soir<small>' + esc(locName(curLoc())) + ' · tiroir → rayon</small>'; m.innerHTML = rfHTML(); bindRf(); }
   else if(V.s === 'sos'){ t.innerHTML = '🆘 Caisse de secours<small>' + esc(locName(curLoc())) + '</small>'; m.innerHTML = sosHTML(); bindSos(); }
   else if(V.s === 'verifs'){ t.innerHTML = '🔍 À vérifier<small>' + esc(locName(curLoc())) + '</small>'; m.innerHTML = verifsHTML(); bindVerifs(); }
@@ -535,6 +543,10 @@ function homeHTML(){
   if(rc.length){
     h += `<div class="sect">↻ À recompter</div><div class="grid">` + rc.map(r => `<button class="todo" data-rc="${esc(r.join('|'))}">${esc(r[1])}<small>${esc(locName(r[0]))} · ${esc(spotLabel(r[0], r[1], r[2]))}</small></button>`).join('') + `</div>`;
   }
+  // 📦 remplir les tiroirs : 1981, sa mère, Amadou (et les responsables)
+  const FILL_PEOPLE = ['yacine', 'amadou'];
+  if(curLoc() !== 'Warehouse' && (canRequest() || FILL_PEOPLE.some(p => user && (user.name.toLowerCase() === p || user.name.toLowerCase().startsWith(p + ' ')))))
+    h += `<button class="big ${[0, 3].indexOf(new Date().getDay()) !== -1 ? 'night' : 'alt'}" data-act="fill"><span>📦</span><div>Remplir les tiroirs<small>${[0, 3].indexOf(new Date().getDay()) !== -1 ? 'C’est aujourd’hui (mercredi / dimanche)' : 'Mercredi et dimanche, depuis l’entrepôt'}</small></div></button>`;
   if(canRequest()) h += `<div class="sect">Responsable</div><button class="big alt" data-act="demander"><span>📋</span><div>Demander un comptage<small>Une zone ou une étagère, pour aujourd’hui</small></div></button>`
     + (refillTime() ? '' : `<button class="big alt" data-act="refill"><span>🌙</span><div>Réassort du soir<small>Visible par tous à partir de ${REFILL_HOUR} h</small></div></button>`)
     + `<button class="big alt" data-act="demandes"><span>🙋</span><div>Demandes des clients<small>Les plus demandés d’abord : quoi commander</small></div></button>`;
@@ -565,6 +577,7 @@ function bindHome(){
   document.querySelectorAll('[data-rq]').forEach(b => b.onclick = () => openReq(b.dataset.rq));
   document.querySelectorAll('[data-mz]').forEach(b => b.onclick = () => openZone(curLoc(), b.dataset.mz, { morning: 1 }));
   const lk = document.querySelector('[data-act="lookup"]'); if(lk) lk.onclick = () => { LK = { bc:'', qty:1, busy:false, res:null, err:'' }; go({ s:'lookup' }); };
+  const flb = document.querySelector('[data-act="fill"]'); if(flb) flb.onclick = () => { go({ s:'fill' }); flLoad(); };
   const rfb = document.querySelector('[data-act="refill"]'); if(rfb) rfb.onclick = openRefill;
   const so = document.querySelector('[data-act="sos"]'); if(so) so.onclick = () => go({ s:'sos' });
   const vf = document.querySelector('[data-act="verifs"]'); if(vf) vf.onclick = () => go({ s:'verifs' });
@@ -1639,6 +1652,138 @@ function bindRq(){
 
 
 
+
+
+// ══ 📦 REMPLIR LES TIROIRS (mer. + dim.) ════════════════════════════════
+// 1. La liste : pour chaque tiroir, ce qui manque pour revenir à son niveau normal
+//    (le dernier comptage), tiroirs vides d'abord, avec le stock de l'entrepôt.
+//    1981 ajuste les quantités et valide.
+// 2. À l'entrepôt, on prend les articles ; au magasin, on SCANNE chaque article mis
+//    dans son tiroir. « Terminé » : le stock passe de l'entrepôt au magasin (comme un
+//    transfert reçu) et le tiroir remonte.
+async function flLoad(){
+  if(!user) return;
+  FL.busy = true; FL.err = ''; if(V.s === 'fill') render();
+  try {
+    const d = await post({ action:'staffDrawerList', by: user.name, userHash: user.hash, location: curLoc() });
+    if(!d || !d.success) throw new Error((d && d.error) || 'Réponse invalide');
+    FL.data = d; ls('es_fill_cache', JSON.stringify(d));
+    if(d.open && (!FLD || FLD.id !== d.open.id)){ FLD = { id: d.open.id, loc: curLoc(), lines: [] }; ls('es_fill', JSON.stringify(FLD)); }
+  } catch(e){
+    const c = lsj('es_fill_cache', null); if(c && c.location === curLoc()) FL.data = c;
+    FL.err = /Failed to fetch|NetworkError|Load failed/i.test(e.message || '') ? 'Pas de réseau : liste gardée sur le téléphone.' : (/Unknown|action/i.test(e.message || '') ? 'Collez « LATEST - Code GS » et redéployez.' : e.message);
+  }
+  FL.busy = false; if(V.s === 'fill') render();
+}
+const flSave = () => ls('es_fill', JSON.stringify(FLD));
+function flWant(){   // lignes de la liste validée
+  return (FL.data && FL.data.open && FL.data.open.lines) || [];
+}
+function flGot(l){ return ((FLD && FLD.lines) || []).filter(x => x.drawer === l.drawer && bkey(x.barcode) === bkey(l.barcode)).reduce((a, x) => a + x.qty, 0); }
+function flCard(nm, bc, sub, right, cls, extra){
+  return `<div class="pc ${cls || ''}"><div class="ph">${imgTag(picOf({ barcode: bc }), initials(nm, bc))}</div>
+    <div class="bx"><div class="pn">${esc(nm)}</div>${sub}${extra || ''}</div><div class="ct">${right}</div></div>`;
+}
+function flHTML(){
+  const d = FL.data;
+  let h = '';
+  if(FL.err) h += `<div class="notice warn">${esc(FL.err)}</div>`;
+  if(FL.busy && !d) return h + `<p class="sub">Chargement…</p>`;
+  if(!d) return h;
+  const open = d.open;
+  if(open){
+    // ── mode remplissage : scanner chaque article mis dans son tiroir ──
+    const want = flWant(), need = want.reduce((a, l) => a + l.qty, 0), got = want.reduce((a, l) => a + Math.min(l.qty, flGot(l)), 0);
+    h += `<div class="card" style="position:sticky;top:64px;z-index:3"><div class="scanin"><input id="flscan" inputmode="numeric" autocomplete="off" placeholder="Scannez chaque article mis dans le tiroir"><button id="flok">OK</button><button class="cam" id="flcam" aria-label="Appareil photo">📷</button></div>
+      <div class="sub" style="margin-top:6px">Liste validée par ${esc(open.by)} · ${got}/${need} rangés. Les nouveaux derrière.</div></div>`;
+    const byDr = {}; want.forEach(l => (byDr[l.drawer] = byDr[l.drawer] || []).push(l));
+    Object.keys(byDr).sort().forEach(dr => {
+      const L = byDr[dr], done = L.every(l => flGot(l) >= l.qty);
+      h += `<div class="sect" style="${done ? 'color:var(--ok)' : ''}">${done ? '✓ ' : ''}Tiroir ${esc(dr.replace(/-T(\d+)$/i, ' · T$1'))}</div>`;
+      h += L.slice().sort((a, b) => (flGot(a) >= a.qty) - (flGot(b) >= b.qty)).map(l => { const g = flGot(l), ok = g >= l.qty;
+        return flCard(l.name || nameOf(l.barcode) || l.barcode, l.barcode, `<div class="loc">📍 Zone ${esc(l.zone)}</div>`, (ok ? '✓<br>' : '') + g + '/' + l.qty, ok ? 'done' : ''); }).join('');
+    });
+    return h;
+  }
+  // ── la liste à valider ──
+  const drs = d.drawers || [];
+  if(!drs.length) return h + `<div class="notice ok">Tous les tiroirs sont à leur niveau. Rien à monter de l’entrepôt.</div><p class="sub">Un tiroir jamais compté n’apparaît pas : comptez-le d’abord (📦 Compter → Tiroir).</p>`;
+  const admin = user && user.role === 'Admin';
+  h += `<div class="sub" style="margin-bottom:8px">${admin ? 'Vérifiez les quantités (− / +), puis validez. Ensuite, la personne qui fait l’entrepôt scanne chaque article dans son tiroir.' : 'En attente de la validation de 1981.'}</div>`;
+  drs.forEach(dr => {
+    h += `<div class="sect" style="${dr.empty ? 'color:var(--bad)' : ''}">${dr.empty ? '⚠️ ' : ''}Tiroir ${esc(dr.spot.replace(/-T(\d+)$/i, ' · T$1'))}${dr.empty ? ' · vide' + (dr.emptyAt ? ' depuis ' + esc(new Date(dr.emptyAt).toLocaleDateString('fr-FR', { weekday:'long' })) : '') : ''}</div>`;
+    if(!dr.items.length) h += `<p class="sub">Signalé vide, mais aucun comptage de ce tiroir : comptez-le pour connaître son niveau normal.</p>`;
+    h += dr.items.map(it => {
+      const key = dr.spot + '|' + bkey(it.barcode), q = flQtyOf(key);
+      const warn = it.warehouse < it.need ? `<div class="loc" style="color:${it.warehouse ? 'var(--warn)' : 'var(--bad)'}">${it.warehouse ? 'Entrepôt : seulement ' + it.warehouse : 'Plus à l’entrepôt → à racheter'}</div>` : `<div class="loc">Entrepôt : ${it.warehouse}</div>`;
+      return flCard(it.name || nameOf(it.barcode) || it.barcode, it.barcode, `<div class="loc">Tiroir : ${it.now} / ${it.normal} normalement</div>` + warn,
+        admin ? `<div class="qty" style="flex-direction:column;gap:4px"><button data-fq="${esc(key)}|1" aria-label="Plus">+</button><b>${q}</b><button data-fq="${esc(key)}|-1" aria-label="Moins">−</button></div>` : String(q), q ? '' : 'done');
+    }).join('');
+  });
+  return h;
+}
+function bindFl(){
+  const d = FL.data, f = $('#foot');
+  document.querySelectorAll('[data-fq]').forEach(b => b.onclick = () => { const v = b.dataset.fq, i = v.lastIndexOf('|'), key = v.slice(0, i), dd = v.slice(i + 1); const cur = flQtyOf(key); FL.edit[key] = Math.max(0, cur + Number(dd)); render(); });
+  if(d && d.open){
+    const inp = $('#flscan');
+    const take = raw => { raw = String(raw || '').trim(); if(!raw) return;
+      if(!/^\d{3,14}$/.test(raw)){ beep(false); toast('Code illisible : vérifiez la langue du clavier et rescannez.'); return; }
+      const bc = aliasOf(raw), k = bkey(bc), want = flWant();
+      const l = want.find(x => bkey(x.barcode) === k && flGot(x) < x.qty) || want.find(x => bkey(x.barcode) === k);
+      if(!l){ beep(false); toast('Pas sur la liste : gardez-le à l’entrepôt.'); return; }
+      const ex = FLD.lines.find(x => x.drawer === l.drawer && bkey(x.barcode) === k);
+      if(ex) ex.qty++; else FLD.lines.push({ drawer: l.drawer, zone: l.zone, barcode: l.barcode, name: l.name, qty: 1 });
+      flSave(); beep(true);
+      const g = flGot(l); toast((g > l.qty ? '⚠️ Plus que prévu : ' : '✓ ') + (l.name || bc) + ' → tiroir ' + l.drawer.replace(/-T(\d+)$/i, ' T$1') + ' · ' + g + '/' + l.qty);
+      render();
+    };
+    inp.onkeydown = e => { if(e.key === 'Enter'){ e.preventDefault(); const v = inp.value; inp.value = ''; take(v); } };
+    $('#flok').onclick = () => { const v = inp.value; inp.value = ''; take(v); };
+    $('#flcam').onclick = () => openCamera(code => take(code), true);
+    const n = FLD.lines.reduce((a, x) => a + x.qty, 0);
+    f.innerHTML = `<div class="foot"><button class="go ok" id="flfin" ${n ? '' : 'disabled'}>Terminé ✓ ${n ? '(' + n + ' rangés)' : ''}</button></div>`;
+    $('#flfin').onclick = () => {
+      const want = flWant(), left = want.reduce((a, l) => a + Math.max(0, l.qty - flGot(l)), 0);
+      openSheet(`<h3>Terminer le remplissage ?</h3><div class="card" style="text-align:center;font-size:22px;font-weight:900">${n} article(s) rangé(s) dans les tiroirs</div>
+        ${left ? `<div class="notice warn">${left} article(s) de la liste pas rangé(s). Ils reviendront sur la prochaine liste.</div>` : ''}
+        <div class="sub">Le stock passe de l’entrepôt au magasin.</div>
+        <button class="go ok" id="fly">Oui, envoyer</button><button class="ghost" id="fln">Revenir</button>`, () => {
+        $('#fln').onclick = closeSheet;
+        $('#fly').onclick = () => {
+          QUEUE.push({ kind:'fill', by: user.name, hash: user.hash, body: { opId: rid('fl'), location: FLD.loc || curLoc(), fillId: FLD.id, done: true, lines: FLD.lines } });
+          saveQueue(); FLD = null; ls('es_fill', JSON.stringify(null)); FL.data = null;
+          closeSheet(); toast(online ? '✅ Tiroirs remplis. Merci !' : '✅ Gardé sur le téléphone, il partira avec le réseau.');
+          flush(); history.back();
+        };
+      });
+    };
+    setTimeout(() => inp.focus({ preventScroll: true }), 50);
+    return;
+  }
+  if(d && user && user.role === 'Admin' && (d.drawers || []).some(dr => dr.items.length)){
+    f.innerHTML = `<div class="foot"><button class="go" id="flval">✓ Valider la liste (${flLines().reduce((a, l) => a + l.qty, 0)} articles)</button></div>`;
+    $('#flval').onclick = async () => {
+      const lines = flLines(); if(!lines.length) return toast('Rien à monter.');
+      $('#flval').disabled = true;
+      try {
+        const r = await post({ action:'staffDrawerValidate', by: user.name, userHash: user.hash, location: curLoc(), lines });
+        if(!r || !r.success) throw new Error((r && r.error) || 'Réponse invalide');
+        toast('✅ Liste validée'); FL.edit = {}; flLoad();
+      } catch(e){ toast(/Failed to fetch|NetworkError|Load failed/i.test(e.message || '') ? 'Pas de réseau : réessayez.' : e.message); render(); }
+    };
+  }
+}
+function flQtyOf(key){
+  if(FL.edit[key] != null) return FL.edit[key];
+  const [sp, k] = key.split('|'), dr = ((FL.data && FL.data.drawers) || []).find(x => x.spot === sp), it = dr && dr.items.find(i => bkey(i.barcode) === k);
+  return it ? Math.min(it.need, Math.max(0, it.warehouse || 0)) : 0;   // rien à l'entrepôt → 0 (1981 peut forcer avec +)
+}
+function flLines(){
+  const out = [];
+  ((FL.data && FL.data.drawers) || []).forEach(dr => dr.items.forEach(it => { const q = flQtyOf(dr.spot + '|' + bkey(it.barcode)); if(q > 0) out.push({ drawer: dr.spot, zone: dr.zone, barcode: it.barcode, name: it.name, qty: q }); }));
+  return out;
+}
 
 // ══ 🌙 RÉASSORT DU SOIR (8 déc.) ═════════════════════════════════════════
 // Le soir, une personne fait le tour du magasin et remplit les rayons avec les tiroirs.
