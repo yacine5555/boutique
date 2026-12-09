@@ -744,7 +744,7 @@ body.ctl-mode #zone-notes-input{display:none!important;}
     <div id="ua-list"></div>
     <b>Ajouter ou modifier</b>
     <div><label for="ua-name">Nom</label><input id="ua-name" placeholder="ex. Patronne"></div>
-    <div><label for="ua-role">Rôle</label><select id="ua-role"><option value="Contrôle">Contrôle (compte et vérifie)</option><option value="Admin">Admin (tout, y compris les zones et les codes)</option></select></div>
+    <div><label for="ua-role">Rôle</label><select id="ua-role"><option value="Contrôle">Contrôle (compte et vérifie)</option><option value="Admin">Admin (tout, y compris les zones et les codes)</option><option value="Maman">Maman (Empire Staff : ventes du jour, encaisser)</option></select></div>
     <div><label for="ua-code">Nouveau code (4 chiffres)</label><input id="ua-code" type="password" inputmode="numeric" maxlength="4" autocomplete="off"></div>
     <div><label for="ua-code2">Répéter le code</label><input id="ua-code2" type="password" inputmode="numeric" maxlength="4" autocomplete="off"></div>
     <label style="display:flex;gap:8px;align-items:center;text-transform:none;font-size:14px;color:var(--ink)"><input id="ua-active" type="checkbox" checked style="width:auto"> Actif</label>
@@ -6155,7 +6155,7 @@ function renderUsersAdmin(){
 function editUserInAdmin(name){
   const u = COUNTER_USERS.find(x => x.name === name); if(!u) return;
   document.getElementById('ua-name').value = u.name;
-  document.getElementById('ua-role').value = u.role === 'Admin' ? 'Admin' : 'Contrôle';
+  document.getElementById('ua-role').value = u.role === 'Admin' ? 'Admin' : (u.role === 'Maman' ? 'Maman' : 'Contrôle');
   document.getElementById('ua-active').checked = u.active !== false;
   document.getElementById('ua-code').value = ''; document.getElementById('ua-code2').value = '';
   document.getElementById('ua-msg').textContent = 'Laissez le code vide pour le garder.';

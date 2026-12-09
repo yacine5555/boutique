@@ -184,6 +184,15 @@ main{padding:14px 14px calc(110px + env(safe-area-inset-bottom));max-width:640px
 .vtab td.dec{font-weight:800;color:var(--ok);font-size:16px;line-height:1.1}.vtab td.dec small{display:block;font-size:11px;font-weight:600;color:var(--muted)}
 .pick{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.pick button{flex:1 1 40%;padding:16px 8px;font-size:18px;font-weight:800;border-radius:14px;border:2px solid var(--line);background:var(--card,#fff)}
 .numin{display:flex;gap:8px;align-items:center;justify-content:center;margin:10px 0}.numin input{width:110px;font-size:30px;text-align:center;padding:10px;border-radius:14px;border:2px solid var(--line)}.numin button{width:56px;height:56px;font-size:28px;border-radius:14px;border:0;background:var(--sunk)}
+.mcard{display:block;width:100%;text-align:left;border:0;border-radius:var(--r);padding:18px;margin:0 0 14px;background:var(--card,#fff);box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.mcard .mt{font-size:22px;font-weight:800}.mcard .mbig{font-size:44px;font-weight:900;line-height:1.1;margin:6px 0}.mcard .msub{font-size:16px;color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.chips span{background:var(--sunk);border-radius:99px;padding:5px 11px;font-size:15px;font-weight:700}
+.mitem{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.mitem .mp{width:84px;height:84px;border-radius:14px;background:var(--sunk);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:22px;overflow:hidden;flex:none}.mitem .mp img{width:100%;height:100%;object-fit:contain;background:#fff}
+.mitem .mn{flex:1;font-size:17px;font-weight:600}.mitem .mq{text-align:right;font-size:22px;font-weight:900}.mitem .mq small{display:block;font-size:14px;font-weight:600;color:var(--muted)}
+.bigpick{display:flex;gap:10px;margin:8px 0 14px}.bigpick button{flex:1;padding:22px 8px;font-size:21px;font-weight:800;border-radius:16px;border:3px solid var(--line);background:var(--card,#fff)}.bigpick button.on{border-color:var(--brand);background:var(--brand);color:#fff}
+.mtotal{width:100%;font-size:40px;font-weight:900;text-align:center;padding:14px;border-radius:16px;border:3px solid var(--line);margin:6px 0 14px}
+.mphotos{display:flex;flex-wrap:wrap;gap:10px;margin:6px 0 14px}.mphotos div{position:relative;width:96px;height:96px;border-radius:14px;overflow:hidden}.mphotos img{width:100%;height:100%;object-fit:cover}.mphotos button.x{position:absolute;top:4px;right:4px;width:30px;height:30px;border-radius:99px;border:0;background:rgba(0,0,0,.6);color:#fff;font-size:16px}
+.mphotos button.add{width:96px;height:96px;border-radius:14px;border:3px dashed var(--line);background:none;font-size:34px}
 .acc{display:flex;justify-content:space-between;align-items:center;gap:10px}.acc .pct{font-size:26px;font-weight:900}
 .vbtns button{flex:1 1 40%;margin:0;padding:13px;font-size:16px}
 .mini{width:34px;height:34px;object-fit:contain;border-radius:6px;vertical-align:middle;background:#fff;margin-right:6px}
@@ -408,6 +417,10 @@ async function flush(){
         const d = await post({ action:'staffCustomerAsk', by: o.by, userHash: o.hash, opId: o.opId, location: o.location, name: o.name, qty: o.qty, dataUrl: o.dataUrl || '' });
         if(d && d.success) QUEUE = QUEUE.filter(x => x !== o);
         else if(d && d.error){ if(/Unknown action|Invalid/i.test(d.error)){ toast('Demande gardée sur le téléphone : le Sheet n’est pas encore à jour.'); break; } toast(d.error); QUEUE = QUEUE.filter(x => x !== o); }
+      } else if(o.kind === 'maman'){
+        const d = await post(Object.assign({ action:'mamanSale', by: o.by, userHash: o.hash }, o.body));
+        if(d && d.success){ QUEUE = QUEUE.filter(x => x !== o); MAM.at = 0; }
+        else if(d && d.error){ if(/Réservé|manquant/i.test(d.error)){ toast('Vente refusée : ' + d.error); QUEUE = QUEUE.filter(x => x !== o); } else { o.fail = d.error; } }
       } else if(o.kind === 'count'){
         if(o.body.items.some(it => it.photo && !PHOTO_IDS[it.photo] && QUEUE.some(x => x.kind === 'photo' && x.lid === it.photo && !x.fail))) continue;
         const body = Object.assign({}, o.body, { items: o.body.items.map(it => Object.assign({}, it, { photo: it.photo ? (PHOTO_IDS[it.photo] || '') : '' })) });
@@ -446,6 +459,8 @@ function render(){
   else if(V.s === 'pick'){ t.innerHTML = '📦 Compter<small>Quelle étagère ?</small>'; m.innerHTML = pickHTML(); bindPick(); }
   else if(V.s === 'count'){ t.innerHTML = C ? esc(C.zone) + ' · ' + esc(spotLabel(C.loc, C.zone, C.spot)) + '<small>' + esc(locName(C.loc)) + '</small>' : 'Compter'; m.innerHTML = countHTML(); bindCount(); }
   else if(V.s === 'valider'){ t.innerHTML = '✅ À valider<small>Comptages du personnel</small>'; m.innerHTML = valHTML(); bindVal(); }
+  else if(V.s === 'mventes'){ t.innerHTML = '💰 Ventes du jour<small>' + esc(new Date().toLocaleDateString('fr-FR', { weekday:'long', day:'numeric', month:'long' })) + '</small>'; m.innerHTML = mamVentesHTML(); bindMamVentes(); }
+  else if(V.s === 'mencaisser'){ t.innerHTML = '🧾 Encaisser<small>Vente sans caissière</small>'; m.innerHTML = encHTML(); bindEnc(); }
   else if(V.s === 'precision'){ t.innerHTML = '🎯 Précision<small>Comptages validés</small>'; m.innerHTML = accHTML(); bindAcc(); }
   else if(V.s === 'lookup'){ t.innerHTML = '🔎 Le client demande<small>' + esc(locName(curLoc())) + '</small>'; m.innerHTML = lookHTML(); bindLook(); }
   else if(V.s === 'refill'){ t.innerHTML = '🌙 Réassort du soir<small>' + esc(locName(curLoc())) + ' · tiroir → rayon</small>'; m.innerHTML = rfHTML(); bindRf(); }
@@ -457,9 +472,21 @@ function render(){
   else if(V.s === 'inconnus'){ t.innerHTML = '🆕 Produits inconnus<small>Scannés par le personnel</small>'; m.innerHTML = unkHTML(); bindUnk(); }
 }
 function isAdmin(){ return user && user.role === 'Admin'; }
+function isMaman(){ return user && user.role === 'Maman'; }
+function mamanTiles(){
+  return `<button class="big" data-act="mventes" style="background:#0f7b4f"><span>💰</span><div>Ventes du jour<small>Balkuy et Ouaga 2000, en direct</small></div></button>
+    <button class="big" data-act="mencaisser" style="background:#b45309"><span>🧾</span><div>Encaisser<small>Photo des articles + le prix</small></div></button>`;
+}
+function mamanHomeHTML(){
+  let h = `<div class="sub" style="font-size:18px;margin:0 0 12px">Bonjour ${esc(user.name)} 👋</div>` + mamanTiles();
+  const w = QUEUE.filter(o => o.kind === 'maman').length;
+  if(w) h += `<div class="notice ${online ? 'ok' : 'warn'}">${w} vente(s) sur ce téléphone, pas encore envoyée(s).${online ? ' Envoi en cours…' : ' Elles partiront dès que le réseau revient.'}</div>`;
+  return h;
+}
 function homeHTML(){
   // 8 déc. (après-midi) : ordre = magasin → comptage du matin → demandes → « À vérifier » (une bannière) → le reste.
   // Tout ce qui est à faire ne montre que le magasin choisi en haut.
+  if(isMaman()) return mamanHomeHTML();
   let h = storeSwitch();
   if(!online) h += `<div class="notice warn">Pas de réseau : vous pouvez compter quand même. Tout part dès que le réseau revient.</div>`;
   if(C && (C.items.length || C.spot)) h += `<button class="big okc" data-act="resume"><span>⏯</span><div>Reprendre ${esc(C.zone)}<small>${esc(spotLabel(C.loc, C.zone, C.spot))} · ${C.items.length} produit(s) déjà scanné(s)</small></div></button>`;
@@ -496,6 +523,7 @@ function homeHTML(){
     + `<button class="big alt" data-act="demandes"><span>🙋</span><div>Demandes des clients<small>Les plus demandés d’abord : quoi commander</small></div></button>`;
   if(isAdmin()){
     h += `<div class="sect">Admin</div><button class="big alt" data-act="valider"><span>✅</span><div>À valider<small>Garder un comptage ou faire recompter</small></div></button>`;
+    h += `<div class="sect">Maman</div>` + mamanTiles();
     h += `<button class="big alt" data-act="precision"><span>🎯</span><div>Précision des comptages<small>Qui compte juste, qui se trompe</small></div></button>`;
     h += `<button class="big alt" data-act="inconnus"><span>🆕</span><div>Produits inconnus${UNK.items ? ' (' + UNK.items.length + ')' : ''}<small>Photo + code-barres : donner nom, prix, coût</small></div></button>`;
   }
@@ -504,6 +532,9 @@ function homeHTML(){
   return h;
 }
 function bindHome(){
+  const mv = document.querySelector('[data-act="mventes"]'); if(mv) mv.onclick = () => { go({ s:'mventes' }); loadMam(true); };
+  const me = document.querySelector('[data-act="mencaisser"]'); if(me) me.onclick = () => { ENC = { loc: ls('es_mloc') || '', total: '', method: 'cash', photos: [], note: '' }; go({ s:'mencaisser' }); };
+  if(isMaman()){ if(QUEUE.length && online) flush(); return; }
   const r = document.querySelector('[data-act="resume"]'); if(r) r.onclick = () => go({ s:'count' });
   document.querySelector('[data-act="count"]').onclick = () => { if(C && C.items.length) return askDrop(() => go({ s:'pick' })); C = null; saveDraft(); go({ s:'pick' }); };
   const v = document.querySelector('[data-act="valider"]'); if(v) v.onclick = () => { go({ s:'valider' }); loadVal(); };
@@ -919,6 +950,106 @@ async function decide(gi, decision, keepId, btn){
     toast(decision === 'garder' ? '✔ Stock de l’étagère mis à jour' + (check.length ? ' · 🔍 ' + check.length + ' à vérifier demain' : '') : '↻ Étagère à recompter');
     VAL.groups.splice(gi, 1); render();
   } catch(e){ toast(/fetch|Network|Load failed/i.test(e.message) ? 'Pas de réseau. Réessayez.' : e.message); btn.disabled = false; render(); }
+}
+
+// ── 👵 MAMAN (8 déc.) : 💰 Ventes du jour, 🧾 Encaisser ─────────
+let MAM = { at:0, busy:false, err:'', data: lsj('es_mam', null) };
+async function loadMam(force){
+  if(!user || MAM.busy || (!force && Date.now() - MAM.at < 60000)) return;
+  MAM.busy = true; MAM.err = ''; if(V.s === 'mventes') render();
+  try {
+    const d = await post({ action:'mamanToday', by: user.name, userHash: user.hash });
+    if(!d || !d.success) throw new Error((d && d.error) || 'Réponse invalide');
+    MAM.data = d; MAM.at = Date.now(); ls('es_mam', JSON.stringify(d)); online = true;
+  } catch(e){ MAM.err = /fetch|Network|Load failed/i.test(e.message) ? 'Pas de réseau : derniers chiffres connus.' : (/Unknown|Invalid/i.test(e.message) ? 'Le Sheet n’est pas encore à jour (Code GS à coller).' : e.message); }
+  MAM.busy = false; if(V.s === 'mventes') render();
+}
+setInterval(() => { if(user && V.s === 'mventes' && document.visibilityState === 'visible') loadMam(true); }, 180000);
+const PAY_FR = { cash:'💵 Espèces', orange:'🟠 Orange Money', wave:'🌊 Wave', bank:'🏦 Virement', monthly:'📅 Mensualité', split:'➗ Mixte', livraison:'🚚 Livraison' };
+function mamVentesHTML(){
+  const d = MAM.data;
+  let h = '';
+  if(MAM.busy && !d) h += `<div class="notice ok">Chargement…</div>`;
+  if(MAM.err) h += `<div class="notice warn">${esc(MAM.err)}</div>`;
+  if(!d) return h;
+  const today = new Date(); const iso = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
+  if(d.date !== iso) h += `<div class="notice warn">Chiffres d’un autre jour (${esc(d.date)}).</div>`;
+  const upd = MAM.at ? new Date(MAM.at).toLocaleTimeString('fr-FR', { hour:'2-digit', minute:'2-digit' }) : '';
+  if(V.loc){
+    const st = d.stores.find(x => x.location === V.loc); if(!st) return h;
+    h += `<div class="mcard"><div class="mt">${esc(locName(st.location))}</div><div class="mbig">${fmt(st.total)} F</div><div class="msub">${st.sales} vente(s)${st.last ? ' · dernière à ' + esc(st.last) : ''}</div></div>`;
+    if(st.maman && st.maman.length) h += `<div class="sect">🧾 Vos ventes</div>` + st.maman.map(x => `<div class="mitem"><div class="mp">${x.photos && x.photos[0] ? `<img src="${esc(driveThumb(x.photos[0]))}" alt="">` : '🧾'}</div><div class="mn">${esc(x.time)} · ${esc(PAY_FR[x.method] || x.method)}<br><small class="sub">${x.status === 'Saisie' ? '✔ saisie par ' + esc(x.doneBy) : 'à saisir par 1981'}</small></div><div class="mq">${fmt(x.total)} F</div></div>`).join('');
+    h += `<div class="sect">Produits vendus</div>` + (st.items.length ? st.items.map(it => `<div class="mitem"><div class="mp">${it.img ? `<img src="${esc(it.img)}" alt="" onerror="this.replaceWith(document.createTextNode('${esc(initials(it.name, it.barcode))}'))">` : esc(initials(it.name, it.barcode))}</div><div class="mn">${esc(it.name || it.barcode)}<br><small class="sub">dernière vente ${esc(it.last)}</small></div><div class="mq">×${fmt(it.qty)}<small>${fmt(it.total)} F</small></div></div>`).join('') : '<p class="sub" style="text-align:center;margin:24px 0">Pas encore de vente aujourd’hui.</p>');
+    return h;
+  }
+  h += d.stores.map(st => {
+    const pays = Object.keys(st.byMethod || {}).filter(k => st.byMethod[k]).map(k => `<span>${esc(PAY_FR[k] || k)} ${fmt(st.byMethod[k])}</span>`).join('');
+    const mine = (st.maman || []).reduce((a, x) => a + x.total, 0);
+    return `<button class="mcard" data-mloc="${esc(st.location)}"><div class="mt">${esc(locName(st.location))}</div><div class="mbig">${fmt(st.total)} F</div><div class="msub">${st.sales} vente(s)${st.last ? ' · dernière à ' + esc(st.last) : ' · aucune vente'}</div>${pays ? `<div class="chips">${pays}</div>` : ''}${mine ? `<div class="chips"><span>🧾 Vous : ${fmt(mine)} F</span></div>` : ''}<div class="msub" style="margin-top:8px">Touchez pour voir les produits ›</div></button>`;
+  }).join('');
+  h += `<div class="sub" style="text-align:center">${MAM.busy ? 'Mise à jour…' : 'Mis à jour à ' + esc(upd)} · <a href="#" data-act="mref">↻ Actualiser</a></div>`;
+  return h;
+}
+function bindMamVentes(){
+  document.querySelectorAll('[data-mloc]').forEach(b => b.onclick = () => { go({ s:'mventes', loc: b.dataset.mloc }); });
+  const r = document.querySelector('[data-act="mref"]'); if(r) r.onclick = e => { e.preventDefault(); loadMam(true); };
+}
+
+let ENC = { loc:'', total:'', method:'cash', photos:[], note:'' };
+function encHTML(){
+  const n = parseInt(String(ENC.total).replace(/\D/g, ''), 10) || 0;
+  return `<div class="sect">1 · Quel magasin ? (d’où sortent les articles)</div>
+    <div class="bigpick">${['Store 1', 'Store 2'].map(l => `<button data-eloc="${l}" class="${ENC.loc === l ? 'on' : ''}">${esc(locName(l))}</button>`).join('')}</div>
+    <div class="sect">2 · Photo des articles</div>
+    <div class="mphotos">${ENC.photos.map((p, i) => `<div><img src="${p}" alt=""><button class="x" data-ex="${i}" aria-label="Retirer">✕</button></div>`).join('')}${ENC.photos.length < 4 ? `<button class="add" data-act="ephoto" aria-label="Prendre une photo">📷</button>` : ''}</div>
+    <div class="sect">3 · Le prix total (F CFA)</div>
+    <input class="mtotal" id="etotal" inputmode="numeric" placeholder="0" value="${n ? fmt(n) : ''}">
+    <div class="sect">4 · Payé comment ?</div>
+    <div class="bigpick">${[['cash', '💵 Espèces'], ['orange', '🟠 Orange'], ['wave', '🌊 Wave']].map(([k, l]) => `<button data-epay="${k}" class="${ENC.method === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <input id="enote" class="mtotal" style="font-size:18px;font-weight:600;text-align:left" placeholder="Note (facultatif) : nom du client…" value="${esc(ENC.note)}">
+    <button class="go ok" id="esave" style="font-size:24px;padding:22px">✔ Enregistrer la vente</button>`;
+}
+function bindEnc(){
+  const keep = () => { const t = $('#etotal'), nn = $('#enote'); if(t) ENC.total = t.value; if(nn) ENC.note = nn.value; };
+  document.querySelectorAll('[data-eloc]').forEach(b => b.onclick = () => { keep(); ENC.loc = b.dataset.eloc; ls('es_mloc', ENC.loc); render(); });
+  document.querySelectorAll('[data-epay]').forEach(b => b.onclick = () => { keep(); ENC.method = b.dataset.epay; render(); });
+  document.querySelectorAll('[data-ex]').forEach(b => b.onclick = () => { keep(); ENC.photos.splice(+b.dataset.ex, 1); render(); });
+  const ph = document.querySelector('[data-act="ephoto"]'); if(ph) ph.onclick = () => { keep(); encPhoto(); };
+  const t = $('#etotal'); t.oninput = () => { const v = parseInt(t.value.replace(/\D/g, ''), 10) || 0; t.value = v ? fmt(v) : ''; ENC.total = t.value; };
+  $('#esave').onclick = () => {
+    keep();
+    const total = parseInt(String(ENC.total).replace(/\D/g, ''), 10) || 0;
+    if(!ENC.loc) return toast('Choisissez le magasin.');
+    if(!ENC.photos.length) return toast('Prenez une photo des articles.');
+    if(!(total > 0)) return toast('Tapez le prix total.');
+    openSheet(`<h3>Enregistrer cette vente ?</h3><div class="card" style="text-align:center"><div style="font-size:20px;font-weight:800">${esc(locName(ENC.loc))}</div><div style="font-size:40px;font-weight:900">${fmt(total)} F</div><div style="font-size:20px">${esc(PAY_FR[ENC.method])}</div></div>
+      <button class="go ok" id="ey" style="font-size:22px">Oui, enregistrer</button><button class="ghost" id="en">Corriger</button>`, () => {
+      $('#en').onclick = closeSheet;
+      $('#ey').onclick = () => {
+        QUEUE.push({ kind:'maman', by: user.name, hash: user.hash, body: { opId: rid('vm'), location: ENC.loc, total, method: ENC.method, note: ENC.note || '', at: new Date().toISOString(), photos: ENC.photos.slice() } });
+        saveQueue(); closeSheet();
+        ENC = { loc: ENC.loc, total:'', method:'cash', photos:[], note:'' };
+        go({ s:'home' }); toast(online ? '✅ Vente enregistrée.' : '✅ Gardée sur le téléphone, partira avec le réseau.');
+        flush();
+      };
+    });
+  };
+}
+function encPhoto(){
+  const inp = $('#photoin'); inp.value = '';
+  inp.onchange = () => {
+    const f = inp.files && inp.files[0]; if(!f) return;
+    const img = new Image(), url = URL.createObjectURL(f);
+    img.onload = () => {
+      const sc = Math.min(1, 800 / Math.max(img.width, img.height)), cv = document.createElement('canvas');
+      cv.width = Math.round(img.width * sc); cv.height = Math.round(img.height * sc);
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url);
+      ENC.photos.push(cv.toDataURL('image/jpeg', 0.7)); render();
+    };
+    img.onerror = () => toast('Photo illisible. Réessayez.');
+    img.src = url;
+  };
+  inp.click();
 }
 
 // ── 🎯 Précision des comptages (codes Admin) ────────────
