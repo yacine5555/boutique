@@ -183,6 +183,9 @@ main{padding:14px 14px calc(110px + env(safe-area-inset-bottom));max-width:640px
 .vtab tr.decided td{background:var(--ok-soft)}
 .vtab td.dec{font-weight:800;color:var(--ok);font-size:16px;line-height:1.1}.vtab td.dec small{display:block;font-size:11px;font-weight:600;color:var(--muted)}
 .pick{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.pick button{flex:1 1 40%;padding:16px 8px;font-size:18px;font-weight:800;border-radius:14px;border:2px solid var(--line);background:var(--card,#fff)}
+.tl{margin-top:6px;font-size:16px;line-height:1.5}.tl>div{padding:3px 0;border-top:1px solid var(--line)}.tl>div:first-child{border-top:0}
+.day{background:var(--surface);border:2px solid var(--brand);border-radius:18px;padding:12px;margin:0 0 14px}.day.alldone{border-color:var(--ok)}.day .dh{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;font-size:18px}.day .dh span{font-size:15px;font-weight:800;color:var(--brand)}.day.alldone .dh span{color:var(--ok)}.day .dl{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:0;background:var(--sunk);color:var(--ink);border-radius:14px;padding:12px;margin-top:6px;font-size:18px;font-weight:800}.day .dl i{font-style:normal;font-size:24px;width:32px;text-align:center}.day .dl small{display:block;font-size:14px;font-weight:600;color:var(--muted)}.day .dl.ok{background:var(--ok-soft)}.day .dl.ok i{color:var(--ok);font-weight:900}.day .dl.later{opacity:.55}
+.vstores{display:flex;gap:6px;margin:0 0 12px}.vstores button{flex:1;padding:11px 4px;border-radius:14px;border:2px solid var(--line);background:var(--surface);color:var(--ink);font-size:15px;font-weight:800}.vstores button b{display:block;font-size:20px}.vstores button.on{background:var(--brand);border-color:var(--brand);color:#fff}.vstores button:disabled{opacity:.4}.ctl{font-size:14px;margin-top:4px}.ctl .cw{color:var(--warn);font-weight:800}.ctl .cg{color:var(--ok);font-weight:700}
 .kpad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}.kpad button{height:60px;border-radius:16px;border:0;background:var(--sunk);color:var(--ink);font-size:26px;font-weight:800;touch-action:manipulation}.kpad button:active{filter:brightness(.88)}.kpad .kok{grid-column:span 2;background:var(--ok);color:#fff}.kpad .kok.w3{grid-column:span 3}
 .numin{display:flex;gap:8px;align-items:center;justify-content:center;margin:10px 0}.numin input{width:110px;font-size:30px;text-align:center;padding:10px;border-radius:14px;border:2px solid var(--line)}.numin button{width:56px;height:56px;font-size:28px;border-radius:14px;border:0;background:var(--sunk)}
 .motb{border-radius:var(--r);padding:14px 16px;margin:0 0 12px;background:#fff7ed;border:3px solid #f59e0b}.motb .mh{font-weight:800;font-size:17px;margin-bottom:6px}.motb .mtx{font-size:19px;line-height:1.35;white-space:pre-wrap}.motb img{max-width:100%;max-height:260px;border-radius:12px;margin-top:8px;display:block}
@@ -275,7 +278,7 @@ let C = lsj('es_draft', null);               // étagère en cours { loc, zone, 
 let V = { s:'home' };                        // écran : home | pick | count | valider
 let online = navigator.onLine, sending = false;
 let LBL = lsj('lbl_cfg', null);
-let VAL = { busy:false, err:'', groups:null };
+let VAL = { busy:false, err:'', groups:null, loc:'' };
 // 8 déc. : étagères comptées sur ce téléphone { 'loc||spot': iso } (pour cocher avant que le Sheet réponde)
 let MYCOUNTS = lsj('es_mycounts', {});
 let LK = { bc:'', qty:1, busy:false, res:null, err:'' };     // 🔎 Le client demande
@@ -515,6 +518,7 @@ function render(){
   else if(V.s === 'mtf'){ t.innerHTML = '📦 Transfert<small>' + (MTF.from && MTF.to ? esc(tfName(MTF.from)) + ' → ' + esc(tfName(MTF.to)) : 'D’où vers où ?') + '</small>'; m.innerHTML = mtfHTML(); bindMtf(); }
   else if(V.s === 'mstore'){ t.innerHTML = '🧾 Encaisser<small>Les articles sortent de quel magasin ?</small>'; m.innerHTML = mStoreHTML(); bindMStore(); }
   else if(V.s === 'mencaisser'){ t.innerHTML = '🧾 Encaisser<small>Vente sans caissière</small>'; m.innerHTML = encHTML(); bindEnc(); }
+  else if(V.s === 'equipe'){ t.innerHTML = '👥 Journée de l’équipe<small>Qui a fait quoi</small>'; m.innerHTML = teamHTML(); bindTeam(); }
   else if(V.s === 'precision'){ t.innerHTML = '🎯 Précision<small>Comptages validés</small>'; m.innerHTML = accHTML(); bindAcc(); }
   else if(V.s === 'lookup'){ t.innerHTML = '🔎 Le client demande<small>' + esc(locName(curLoc())) + '</small>'; m.innerHTML = lookHTML(); bindLook(); }
   else if(V.s === 'fill'){ t.innerHTML = '📦 Remplir les tiroirs<small>' + esc(locName(curLoc())) + ' · entrepôt → tiroir</small>'; m.innerHTML = flHTML(); bindFl(); }
@@ -541,11 +545,53 @@ function mamanHomeHTML(){
   if(w) h += `<div class="notice ${online ? 'ok' : 'warn'}">${w} vente(s) sur ce téléphone, pas encore envoyée(s).${online ? ' Envoi en cours…' : ' Elles partiront dès que le réseau revient.'}</div>`;
   return h;
 }
+// ══════════════════════════════════════════════════════════════════
+//  🗓 Ma journée (10 déc. 2026) : en haut de l'accueil, les tâches du jour de CETTE personne
+//  dans ce magasin, dans l'ordre, avec ✓ quand c'est fait. Toucher une ligne = ouvrir la tâche.
+//  Fait = ce que l'appli sait déjà (mots lus, zones du matin comptées, demandes/vérifs faites)
+//  + une marque sur le téléphone quand le réassort / les tiroirs sont envoyés (es_day).
+// ══════════════════════════════════════════════════════════════════
+const FILL_PEOPLE = ['yacine', 'amadou'];
+function isFillPerson(){ const n = user ? user.name.toLowerCase() : ''; return FILL_PEOPLE.some(p => n === p || n.startsWith(p + ' ')); }
+function fillDay(){ return [0, 3].indexOf(new Date().getDay()) !== -1; }
+function dayMark(kind){ const d = lsj('es_day', {}); if(d.day !== todayStr()) { d.day = todayStr(); d.done = {}; } d.done = d.done || {};
+  d.done[(user ? user.name.toLowerCase() : '') + '|' + curLoc() + '|' + kind] = new Date().toISOString(); ls('es_day', JSON.stringify(d)); }
+function dayDone(kind){ const d = lsj('es_day', {}); return d.day === todayStr() && !!(d.done || {})[(user ? user.name.toLowerCase() : '') + '|' + curLoc() + '|' + kind]; }
+function dayTasks(){
+  const t = [], loc = curLoc();
+  const motsToday = (MOT.notes || []).filter(x => !x.mine && x.stores.indexOf(loc) !== -1);
+  if(motsToday.length && !isAdmin()){ const un = motUnread().length; t.push({ k:'mots', ic:'📝', l:'Lire les mots du patron', sub: un ? un + ' à lire (juste en dessous)' : 'Lus', done: !un }); }
+  const mz = morningZones(loc);
+  if(mz.length){ const nd = mz.filter(z => z.done).length; t.push({ k:'morning', ic:'🌅', l:'Comptage du matin', sub: mz.map(z => (z.done ? '✓ ' : '') + z.c).join(' · ') + ' — ' + nd + '/' + mz.length, done: nd === mz.length }); }
+  const rq = myRequests(); if(rq.length) t.push({ k:'req', ic:'📋', l:'Comptages demandés', sub: rq.map(r => r.zone).join(', '), done: false });
+  const ck = myChecks(); if(ck.length) t.push({ k:'verifs', ic:'🔍', l:'Produits à vérifier', sub: ck.reduce((a, c) => a + c.products.length, 0) + ' produit(s)', done: false });
+  if(loc !== 'Warehouse' && refillMine()){ const dn = dayDone('refill'); t.push({ k:'refill', ic:'🌙', l:'Réassort du soir', sub: dn ? 'Envoyé' : refillTime() ? 'C’est l’heure : remplir les rayons' : 'À partir de ' + REFILL_HOUR + ' h', done: dn, later: !refillTime() && !dn }); }
+  if(loc !== 'Warehouse' && fillDay() && isFillPerson()){ const dn = dayDone('fill'); t.push({ k:'fill', ic:'📦', l:'Remplir les tiroirs', sub: dn ? 'Fait' : 'Aujourd’hui (mercredi / dimanche)', done: dn }); }
+  return t;
+}
+function dayHTML(){
+  if(!user) return '';
+  const t = dayTasks(); if(!t.length) return '';
+  const nd = t.filter(x => x.done).length, all = nd === t.length;
+  return `<div class="day ${all ? 'alldone' : ''}"><div class="dh"><b>🗓 Ma journée</b><span>${all ? '✅ Journée terminée' : 'Aujourd’hui : ' + nd + ' / ' + t.length + ' fait'}</span></div>`
+    + t.map(x => `<button class="dl ${x.done ? 'ok' : x.later ? 'later' : ''}" data-day="${x.k}"><i>${x.done ? '✓' : x.ic}</i><div>${esc(x.l)}<small>${esc(x.sub)}</small></div></button>`).join('') + `</div>`;
+}
+function bindDay(){
+  document.querySelectorAll('[data-day]').forEach(b => b.onclick = () => {
+    const k = b.dataset.day, loc = curLoc();
+    if(k === 'mots'){ const m = document.querySelector('.motb'); if(m) m.scrollIntoView({ behavior:'smooth', block:'center' }); return; }
+    if(k === 'morning'){ const z = morningZones(loc).find(q => !q.done); if(z) openZone(loc, z.c, { morning: 1 }); else toast('✓ Comptage du matin fait.'); return; }
+    if(k === 'req'){ const r = myRequests()[0]; if(r) openReq(r.id); return; }
+    const sel = { verifs:'[data-act="verifs"]', refill:'[data-act="refill"]', fill:'[data-act="fill"]' }[k];
+    const btn = sel && document.querySelector(sel);
+    if(btn) btn.click(); else if(k === 'refill') toast('Le réassort s’ouvre à ' + REFILL_HOUR + ' h.');
+  });
+}
 function homeHTML(){
   // 8 déc. (après-midi) : ordre = magasin → comptage du matin → demandes → « À vérifier » (une bannière) → le reste.
   // Tout ce qui est à faire ne montre que le magasin choisi en haut.
   if(isMaman()) return mamanHomeHTML();
-  let h = storeSwitch() + motBanners();
+  let h = storeSwitch() + dayHTML() + motBanners();
   if(!online) h += `<div class="notice warn">Pas de réseau : vous pouvez compter quand même. Tout part dès que le réseau revient.</div>`;
   if(C && (C.items.length || C.spot)) h += `<button class="big okc" data-act="resume"><span>⏯</span><div>Reprendre ${esc(C.zone)}<small>${esc(spotLabel(C.loc, C.zone, C.spot))} · ${C.items.length} produit(s) déjà scanné(s)</small></div></button>`;
   // 🌅 comptage du matin
@@ -577,7 +623,6 @@ function homeHTML(){
     h += `<div class="sect">↻ À recompter</div><div class="grid">` + rc.map(r => `<button class="todo" data-rc="${esc(r.join('|'))}">${esc(r[1])}<small>${esc(locName(r[0]))} · ${esc(spotLabel(r[0], r[1], r[2]))}</small></button>`).join('') + `</div>`;
   }
   // 📦 remplir les tiroirs : 1981, sa mère, Amadou (et les responsables)
-  const FILL_PEOPLE = ['yacine', 'amadou'];
   if(curLoc() !== 'Warehouse' && (canRequest() || FILL_PEOPLE.some(p => user && (user.name.toLowerCase() === p || user.name.toLowerCase().startsWith(p + ' ')))))
     h += `<button class="big ${[0, 3].indexOf(new Date().getDay()) !== -1 ? 'night' : 'alt'}" data-act="fill"><span>📦</span><div>Remplir les tiroirs<small>${[0, 3].indexOf(new Date().getDay()) !== -1 ? 'C’est aujourd’hui (mercredi / dimanche)' : 'Mercredi et dimanche, depuis l’entrepôt'}</small></div></button>`;
   if(canRequest()) h += `<div class="sect">Responsable</div><button class="big alt" data-act="demander"><span>📋</span><div>Demander un comptage<small>Une zone ou une étagère, pour aujourd’hui</small></div></button>`
@@ -586,6 +631,7 @@ function homeHTML(){
   if(isAdmin()){
     h += `<div class="sect">Admin</div><button class="big alt" data-act="valider"><span>✅</span><div>À valider<small>Garder un comptage ou faire recompter</small></div></button>`;
     h += `<div class="sect">Maman</div>` + mamanTiles();
+    h += `<button class="big alt" data-act="equipe"><span>👥</span><div>Journée de l’équipe<small>Qui a fait quoi aujourd’hui, par magasin</small></div></button>`;
     h += `<button class="big alt" data-act="precision"><span>🎯</span><div>Précision des comptages<small>Qui compte juste, qui se trompe</small></div></button>`;
     h += `<button class="big alt" data-act="inconnus"><span>🆕</span><div>Produits inconnus${UNK.items ? ' (' + UNK.items.length + ')' : ''}<small>Photo + code-barres : donner nom, prix, coût</small></div></button>`;
   }
@@ -604,9 +650,10 @@ function bindHome(){
   const r = document.querySelector('[data-act="resume"]'); if(r) r.onclick = () => go({ s:'count' });
   document.querySelector('[data-act="count"]').onclick = () => { if(C && C.items.length) return askDrop(() => go({ s:'pick' })); C = null; saveDraft(); go({ s:'pick' }); };
   const v = document.querySelector('[data-act="valider"]'); if(v) v.onclick = () => { go({ s:'valider' }); loadVal(); };
+  const eq = document.querySelector('[data-act="equipe"]'); if(eq) eq.onclick = () => { TEAM.loc = curLoc(); go({ s:'equipe' }); loadTeam(0); };
   const pr = document.querySelector('[data-act="precision"]'); if(pr) pr.onclick = () => { go({ s:'precision' }); loadAcc(7); };
   const un = document.querySelector('[data-act="inconnus"]'); if(un) un.onclick = () => { go({ s:'inconnus' }); loadUnk(); };
-  bindStoreSwitch();
+  bindStoreSwitch(); bindDay();
   document.querySelectorAll('[data-rq]').forEach(b => b.onclick = () => openReq(b.dataset.rq));
   document.querySelectorAll('[data-mz]').forEach(b => b.onclick = () => openZone(curLoc(), b.dataset.mz, { morning: 1 }));
   const lk = document.querySelector('[data-act="lookup"]'); if(lk) lk.onclick = () => { LK = { bc:'', qty:1, busy:false, res:null, err:'' }; go({ s:'lookup' }); };
@@ -895,7 +942,12 @@ function valHTML(){
   if(VAL.busy) h += `<div class="notice ok">Chargement…</div>`;
   if(VAL.err) h += `<div class="notice bad">${esc(VAL.err)}</div>`;
   if(VAL.groups && !VAL.groups.length) h += `<p class="sub" style="text-align:center;margin:30px 0">Rien à valider. 👍</p>`;
+  // 10 déc. : un onglet par magasin.
+  const vl = valLoc();
+  if(VAL.groups && VAL.groups.length) h += `<div class="vstores">${LOCS.map(l => { const n = VAL.groups.filter(g => g.location === l.id).length;
+    return `<button data-vloc="${esc(l.id)}" class="${l.id === vl ? 'on' : ''}" ${n ? '' : 'disabled'}>${esc(l.name)}<b>${n}</b></button>`; }).join('')}</div>`;
   (VAL.groups || []).forEach((g, gi) => {
+    if(g.location !== vl) return;
     const cs = g.counts.slice(-2);
     const st = cs[cs.length - 1].status, b = ST_BADGE[st] || ['wait', st];
     const rows = groupRows(g), tick = groupTicks(g), dec = groupDec(g);
@@ -913,6 +965,7 @@ function valHTML(){
     const mainLbl = (nTick ? `✔ Valider ${nRest} · 🔍 Vérifier ${nTick}` : '✔ Valider') + (nDec ? ` (${nDec} décidé${nDec > 1 ? 's' : ''} par vous)` : '');
     h += `<div class="card"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b style="font-size:19px">${g.check ? '🔍 ' : ''}${esc(locName(g.location))} · ${esc(g.zone)} · ${esc(spotLabel(g.location, g.zone, g.spot))}</b><span class="badge ${b[0]}">${esc(b[1])}</span></div>
       <div class="sub">${g.check ? 'Vérification de produits · ' : ''}${cs.map(c => esc(c.by) + ' (' + esc(when(c)) + ')').join(' · ')}</div>
+      ${cs.map(c => ctlHTML(c, cs.length > 1)).join('')}
       ${note ? `<div class="notice warn" style="margin-top:8px">${esc(note)}</div>` : ''}
       <table class="vtab"><tr><th>Produit</th>${cs.map(c => `<th>${esc(c.by)}</th>`).join('')}<th class="sub">Stock actuel</th><th class="sub">🔍</th></tr>${trs || `<tr><td colspan="${cs.length + 3}" class="sub">Étagère vide</td></tr>`}
       <tr class="tot"><td>Total</td>${tot.map(x => `<td>${x}</td>`).join('')}<td class="sub">${totNow}</td><td></td></tr></table>
@@ -923,6 +976,23 @@ function valHTML(){
   return h;
 }
 let BULK = { on:false, done:0, total:0, fail:0 };
+// Magasin affiché dans « À valider » : celui choisi, sinon le magasin du téléphone, sinon le premier qui a des comptages.
+function valLoc(){
+  const gs = VAL.groups || [], has = l => gs.some(g => g.location === l);
+  if(VAL.loc && has(VAL.loc)) return VAL.loc;
+  if(has(curLoc())) return curLoc();
+  const f = LOCS.find(l => has(l.id)); return f ? f.id : curLoc();
+}
+// 10 déc. : comment le comptage s'est passé sur le téléphone (total tapé, essais, scans ignorés, recommencé).
+function ctlHTML(c, named){
+  const x = c.ctl; if(!x) return '';
+  const who = named ? `<b>${esc(c.by)}</b> : ` : '';
+  const bits = [];
+  if(x.typed != null) bits.push(x.tries > 1 ? `<span class="cw">✋ ${x.tries} essais</span>` : `<span class="cg">✔ total juste du premier coup</span>`);
+  if(x.ignored) bits.push(`<span class="cw">🔁 ${x.ignored} scan${x.ignored > 1 ? 's' : ''} ignoré${x.ignored > 1 ? 's' : ''}</span>`);
+  if(x.restarts) bits.push(`<span class="cw">🔄 recommencé ${x.restarts > 1 ? x.restarts + ' fois' : ''}</span>`);
+  return bits.length ? `<div class="ctl">${who}${bits.join(' · ')}</div>` : '';
+}
 // Lignes d'une étagère à valider. Vérification de produits : seulement les produits demandés + ce qui a été scanné.
 // Code-barres : 4 derniers chiffres en gras (les teintes diffèrent souvent à la fin).
 function bcHTML(bc){ bc = String(bc || ''); return `<span class="bc">${esc(bc.slice(0, -4))}<b>${esc(bc.slice(-4))}</b></span>`; }
@@ -1012,7 +1082,7 @@ function groupTicks(g){
   return g.tick;
 }
 function groupDec(g){ return g.dec || (g.dec = {}); }
-function concordGroups(){ return (VAL.groups || []).filter(g => { const cs = g.counts.slice(-2); return cs.length === 2 && cs[1].status === 'Concordant' && !cs.some(c => c.note) && !Object.keys(groupTicks(g)).length && !Object.keys(groupDec(g)).length; }); }
+function concordGroups(){ const vl = valLoc(); return (VAL.groups || []).filter(g => { if(g.location !== vl) return false; const cs = g.counts.slice(-2); return cs.length === 2 && cs[1].status === 'Concordant' && !cs.some(c => c.note) && !Object.keys(groupTicks(g)).length && !Object.keys(groupDec(g)).length; }); }
 function bulkValidate(){
   const list = concordGroups(); if(!list.length || BULK.on) return;
   openSheet(`<h3>✔ Valider ${list.length} étagère(s) ?</h3><div class="sub">Seulement celles comptées 2 fois avec les mêmes chiffres. Le stock de chaque étagère sera mis à jour (ventes depuis déduites).</div><button class="go ok" id="bok">Oui, tout valider</button><button class="ghost" id="bx">Annuler</button>`, () => {
@@ -1039,6 +1109,7 @@ function bulkValidate(){
 function bindVal(){
   const r = document.querySelector('[data-act="vre"]'); if(r) r.onclick = loadVal;
   const va = document.querySelector('[data-act="vall"]'); if(va) va.onclick = bulkValidate;
+  document.querySelectorAll('[data-vloc]').forEach(b => b.onclick = () => { if(BULK.on) return; VAL.loc = b.dataset.vloc; render(); window.scrollTo(0, 0); });
   if(BULK.on){ document.querySelectorAll('[data-keep],[data-rec]').forEach(b => b.disabled = true); return; }
   document.querySelectorAll('[data-pc]').forEach(td => td.onclick = () => { if(BULK.on) return; const [gi, k] = td.dataset.pc.split('|'); decideCard(+gi, k); });
   document.querySelectorAll('[data-me]').forEach(b => b.onclick = () => { if(!BULK.on) adminScan(+b.dataset.me); });
@@ -1336,6 +1407,62 @@ function encPhoto(){
 
 // ── 🎯 Précision des comptages (codes Admin) ────────────
 let ACC = { busy:false, err:'', days:7, list:null };
+// ══════════════════════════════════════════════════════════════════
+//  👥 Journée de l'équipe (10 déc. 2026, Admin) : par magasin, chaque personne et ce
+//  qu'elle a fait ce jour-là (Code GS staffDayReport : connexions, comptages + contrôle,
+//  réassort, tiroirs, mots lus). En haut : le comptage du matin du magasin.
+// ══════════════════════════════════════════════════════════════════
+let TEAM = { busy:false, err:'', back:0, data:null, loc:'' };
+function dayStrBack(n){ const d = new Date(); d.setDate(d.getDate() - n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+async function loadTeam(back){
+  if(!user || !isAdmin()) return;
+  TEAM.busy = true; TEAM.err = ''; TEAM.back = back; render();
+  try {
+    const d = await post({ action:'staffDayReport', by: user.name, userHash: user.hash, date: dayStrBack(back) });
+    if(!d || !d.success) throw new Error((d && d.error) || 'Réponse invalide');
+    TEAM.data = d;
+  } catch(e){ TEAM.data = null; TEAM.err = /fetch|Network|Load failed/i.test(e.message) ? 'Pas de réseau.' : (/Unknown|Invalid|action/i.test(e.message) ? 'Collez « LATEST - Code GS » et faites Nouvelle version.' : e.message); }
+  TEAM.busy = false; render();
+}
+function teamHTML(){
+  if(!isAdmin()) return '<p class="sub">Réservé aux codes Admin.</p>';
+  const loc = TEAM.loc || curLoc();
+  let h = `<div class="vstores">${[0, 1, 2].map(b => `<button data-tback="${b}" class="${TEAM.back === b ? 'on' : ''}">${b === 0 ? 'Aujourd’hui' : b === 1 ? 'Hier' : new Date(dayStrBack(b) + 'T12:00').toLocaleDateString('fr-FR', { weekday:'long' })}</button>`).join('')}</div>`;
+  const people = (TEAM.data && TEAM.data.people) || [];
+  const inLoc = p => !!p.stores[loc];
+  const noStore = people.filter(p => !Object.keys(p.stores).length);
+  h += `<div class="vstores">${LOCS.map(l => `<button data-tloc="${esc(l.id)}" class="${l.id === loc ? 'on' : ''}">${esc(l.name)}<b>${people.filter(p => p.stores[l.id]).length}</b></button>`).join('')}</div>`;
+  if(TEAM.busy) h += `<div class="notice ok">Chargement…</div>`;
+  if(TEAM.err) h += `<div class="notice bad">${esc(TEAM.err)}</div>`;
+  if(TEAM.back === 0 && loc !== 'Warehouse'){
+    const mz = morningZones(loc);
+    if(mz.length) h += `<div class="card"><b>🌅 Comptage du matin</b><div class="sub" style="font-size:16px;margin-top:4px">${mz.map(z => z.done ? `<span style="color:var(--ok);font-weight:800">✓ ${esc(z.c)}</span>` : `<span style="color:var(--warn);font-weight:800">✗ ${esc(z.c)} (${z.left} étagère(s))</span>`).join(' · ')}</div></div>`;
+  }
+  const hm = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleTimeString('fr-FR', { hour:'2-digit', minute:'2-digit' }); };
+  const card = p => {
+    const cs = p.counts.filter(c => c.loc === loc);
+    const tries = cs.filter(c => c.ctl && c.ctl.tries > 1).length, ign = cs.reduce((a, c) => a + ((c.ctl && c.ctl.ignored) || 0), 0), rst = cs.filter(c => c.ctl && c.ctl.restarts).length;
+    const zones = [...new Set(cs.map(c => c.zone))];
+    const lines = [];
+    lines.push(p.firstIn ? `🔑 Connecté·e à ${hm(p.firstIn)}` : `🔑 <span style="color:var(--muted)">Pas de connexion à Empire Staff</span>`);
+    if(cs.length) lines.push(`📦 ${cs.length} étagère(s) comptée(s) · ${esc(zones.join(', '))}` + (tries || ign || rst ? `<br><span class="ctl"><span class="cw">${[tries ? '✋ ' + tries + ' avec plusieurs essais' : '', ign ? '🔁 ' + ign + ' scan(s) ignoré(s)' : '', rst ? '🔄 ' + rst + ' recommencée(s)' : ''].filter(Boolean).join(' · ')}</span></span>` : cs.some(c => c.ctl) ? ` <span class="ctl"><span class="cg">✔ totaux justes</span></span>` : ''));
+    if(p.refill[loc]) lines.push(`🌙 Réassort : ${p.refill[loc]} article(s) remis en rayon`);
+    if(p.fill.indexOf(loc) !== -1) lines.push(`📦 Tiroirs remplis`);
+    if(p.motsUnread) lines.push(`📝 <span style="color:var(--warn);font-weight:800">${p.motsUnread} mot(s) pas lu(s)</span>`); else if(p.motsRead) lines.push(`📝 Mots lus`);
+    return `<div class="card"><b style="font-size:19px">${esc(p.name)}</b><div class="tl">${lines.map(x => `<div>${x}</div>`).join('')}</div></div>`;
+  };
+  const here = people.filter(inLoc);
+  if(TEAM.data && !here.length) h += `<p class="sub" style="text-align:center;margin:24px 0">Personne n’a encore rien fait dans ce magasin ce jour-là.</p>`;
+  h += here.map(card).join('');
+  if(noStore.length) h += `<div class="sect">Connecté·es, mais rien d’enregistré (magasin inconnu)</div>` + noStore.map(card).join('');
+  h += `<button class="ghost" data-act="tre" style="margin-top:12px">↻ Rafraîchir</button>`;
+  return h;
+}
+function bindTeam(){
+  document.querySelectorAll('[data-tback]').forEach(b => b.onclick = () => loadTeam(+b.dataset.tback));
+  document.querySelectorAll('[data-tloc]').forEach(b => b.onclick = () => { TEAM.loc = b.dataset.tloc; render(); });
+  const r = document.querySelector('[data-act="tre"]'); if(r) r.onclick = () => loadTeam(TEAM.back);
+}
 async function loadAcc(days){
   if(!user || !isAdmin()) return;
   ACC.busy = true; ACC.err = ''; ACC.days = days || ACC.days; render();
@@ -1870,7 +1997,7 @@ function bindFl(){
         $('#fln').onclick = closeSheet;
         $('#fly').onclick = () => {
           QUEUE.push({ kind:'fill', by: user.name, hash: user.hash, body: { opId: rid('fl'), location: FLD.loc || curLoc(), fillId: FLD.id, done: true, lines: FLD.lines } });
-          saveQueue(); FLD = null; ls('es_fill', JSON.stringify(null)); FL.data = null;
+          saveQueue(); FLD = null; ls('es_fill', JSON.stringify(null)); FL.data = null; dayMark('fill');
           closeSheet(); toast(online ? '✅ Tiroirs remplis. Merci !' : '✅ Gardé sur le téléphone, il partira avec le réseau.');
           flush(); history.back();
         };
@@ -2094,6 +2221,7 @@ function rfFinish(){
         (RFD.data.zones || []).forEach(z => (z.drawers || []).forEach(dr => dr.items.forEach(it => { it.qty = rfDrawerLeft(dr, it.barcode); }))); }
       const keep = { src: RF.src, closed: {} };
       RF = Object.assign({ day: todayStr(), loc: curLoc(), zone: '', lines: [], empty: [] }, keep); rfSave();
+      dayMark('refill');
       closeSheet(); toast(online ? '✅ Réassort envoyé. Merci !' : '✅ Gardé sur le téléphone, il partira avec le réseau.');
       flush(); history.back();
     };
