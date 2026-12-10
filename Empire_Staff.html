@@ -946,8 +946,9 @@ function valHTML(){
   const vl = valLoc();
   if(VAL.groups && VAL.groups.length) h += `<div class="vstores">${LOCS.map(l => { const n = VAL.groups.filter(g => g.location === l.id).length;
     return `<button data-vloc="${esc(l.id)}" class="${l.id === vl ? 'on' : ''}" ${n ? '' : 'disabled'}>${esc(l.name)}<b>${n}</b></button>`; }).join('')}</div>`;
-  (VAL.groups || []).forEach((g, gi) => {
-    if(g.location !== vl) return;
+  // 10 déc. : les comptages identiques d'abord, puis les écarts, puis ceux comptés une seule fois.
+  const vrank = g => { const st = g.counts[g.counts.length - 1].status; return st === 'Concordant' ? 0 : st === 'Écart' ? 1 : 2; };
+  (VAL.groups || []).map((g, gi) => ({ g, gi })).filter(x => x.g.location === vl).sort((a, b) => vrank(a.g) - vrank(b.g) || a.gi - b.gi).forEach(({ g, gi }) => {
     const cs = g.counts.slice(-2);
     const st = cs[cs.length - 1].status, b = ST_BADGE[st] || ['wait', st];
     const rows = groupRows(g), tick = groupTicks(g), dec = groupDec(g);
