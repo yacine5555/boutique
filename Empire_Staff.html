@@ -333,6 +333,18 @@ function zonePhoto(loc, zone){
   if(im && im.id) return 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(im.id) + '&sz=w600';
   const L = LOCS.find(l => l.id === loc); return L && L.slug ? `images/zones/${L.slug}/${encodeURIComponent(zone)}.jpg` : '';
 }
+// 🔫 Scanner : clavier AZERTY → chiffres (à"&§… = 0316…). Seulement si TOUT le code est fait de ces touches.
+const AZ = { '&':'1', 'é':'2', '"':'3', "'":'4', '(':'5', '§':'6', '-':'6', 'è':'7', '!':'8', '_':'8', 'ç':'9', 'à':'0' };
+function fixAzerty(raw){ const s = String(raw || '').trim(); if(!s || /\d/.test(s)) return s;
+  const a = [...s]; return a.every(ch => AZ[ch]) ? a.map(ch => AZ[ch]).join('') : s; }
+// 🔁 Même code-barres revenu en moins de 1,5 s (scanner en mode auto) → ignoré.
+// Le délai repart à chaque nouvelle lecture : un article tenu devant le scanner ne compte qu'une fois.
+const DUP_MS = 1500; let dupLast = '', dupAt = 0, dupBuzzed = false;
+function scanDup(code){ const now = Date.now(), k = bkey(code), same = k === dupLast && now - dupAt < DUP_MS;
+  dupLast = k; dupAt = now;
+  if(!same){ dupBuzzed = false; return false; }
+  if(!dupBuzzed){ dupBuzzed = true; beep(false); toast('🔁 Déjà compté. Éloignez le scanner, puis scannez l’article suivant.'); }
+  return true; }
 function aliasOf(raw){ const s = String(raw || '').trim(); const a = DATA && DATA.aliases ? DATA.aliases[bkey(s)] : null; return a || s; }
 function nameOf(bc){ const k = bkey(aliasOf(bc)); return DATA && DATA.names ? (DATA.names[k] || '') : ''; }
 function imgOf(bc){ const k = bkey(aliasOf(bc)); return DATA && DATA.images ? (DATA.images[k] || '') : ''; }
@@ -618,7 +630,7 @@ function pickHTML(){
 function bindPick(){
   const loc = V.loc || ls('es_loc') || 'Store 1';
   const inp = $('#scan');
-  const take = raw => { raw = String(raw || '').trim(); if(!raw) return; const sh = parseShelf(raw);
+  const take = raw => { raw = fixAzerty(raw); if(!raw) return; const sh = parseShelf(raw);
     if(!sh){ beep(false); toast(/^\d{6,}$/.test(raw) ? 'C’est un produit. Scannez d’abord l’étiquette de l’étagère.' : 'Étiquette inconnue. Réessayez ou touchez l’étagère.'); return; }
     if(!sh.spot){ go({ s:'pick', loc: sh.loc, zone: sh.zone }); return; }
     beep(true); startShelf(sh); };
@@ -661,7 +673,8 @@ function countHTML(){
     const it = C.items[0], src = picOf(it);
     h += `<div class="last ${C.flash ? 'flash' : ''}"><div class="pic">${imgTag(src, initials(it.name, it.barcode))}</div><div class="nm">${esc(it.name || 'Produit inconnu')}${!src ? `<br><button class="photo-btn" data-ph="0">📷 Prendre la photo</button>` : ''}</div><div class="n">×${it.count}</div></div>`;
   }
-  h += `<div class="sect">${C.items.length} produit(s) · ${fmt(n)} article(s)</div>`;
+  // Total d'articles caché : l'employé le compte lui-même à la fin (vérification).
+  h += `<div class="sect">${C.items.length} produit(s) scanné(s)</div>`;
   h += C.items.length ? `<div class="card" style="padding:4px 8px">` + C.items.map((it, i) => { const src = picOf(it); return `<div class="row"><span class="th">${imgTag(src, initials(it.name, it.barcode))}</span><div class="nm">${esc(it.name || 'Produit inconnu')}<small>${esc(it.barcode)}</small>${!src ? `<button class="photo-btn" data-ph="${i}">📷 Photo</button>` : ''}</div><div class="qty"><button data-dec="${i}" aria-label="Moins">−</button><b>${it.count}</b><button data-inc="${i}" aria-label="Plus">+</button></div></div>`; }).join('') + `</div>`
     : `<p class="sub" style="text-align:center;margin:28px 0">Scannez le premier article de l’étagère.<br>N’oubliez pas le tiroir s’il y en a un.</p>`;
   return h;
@@ -688,10 +701,11 @@ function bindCount(){
   if(!document.querySelector('.sheetbg')) setTimeout(() => inp.focus({ preventScroll: true }), 40);
 }
 function addScan(raw){
-  raw = String(raw || '').trim(); if(!raw || !C) return;
+  raw = fixAzerty(raw); if(!raw || !C) return;
   if(parseShelf(raw)){ beep(false); toast('C’est une étiquette d’étagère. Touchez d’abord « Terminer ✔ ».'); return; }
   const code = aliasOf(raw);
   if(!/^\d{4,20}$/.test(code)){ beep(false); toast('Code illisible. Rescannez.'); return; }
+  if(scanDup(code)){ C.ignored = (C.ignored || 0) + 1; saveDraft(); return; }
   const sh = lblShared(code);
   if(sh) return lblAsk(sh, (c2, nm) => addCode(c2, nm));
   addCode(code);
@@ -705,7 +719,45 @@ function addCode(code, nm){
   else C.items.unshift({ barcode: code, name: nameOf(code) || nm || '', count: 1 });
   C.flash = true; beep(true); saveDraft(); render();
 }
+// ✋ Avant d'envoyer : l'employé compte lui-même les articles de l'étagère et tape le total.
+// Il doit être égal au nombre scanné, sinon pas d'envoi (recompter, rescanner ou tout recommencer).
 function finishShelf(){
+  if(!C.items.length) return sendShelf();
+  const n = C.items.reduce((a, i) => a + i.count, 0);
+  openSheet(`<h3>✋ Comptez avec vos yeux</h3>
+    <div class="sub">${esc(C.zone)} · ${esc(spotLabel(C.loc, C.zone, C.spot))}</div>
+    <div class="card" style="margin-top:10px;font-size:18px;font-weight:700">Combien d’articles y a-t-il sur cette étagère${C.check ? ' (seulement les produits à vérifier)' : ''} ? Tiroir compris.</div>
+    <input id="tq" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="Nombre d’articles" style="width:100%;font-size:30px;font-weight:800;text-align:center;padding:14px;margin:10px 0;box-sizing:border-box">
+    <button class="go ok" id="t1" style="font-size:22px">Valider</button><button class="ghost" id="t0">Revenir au comptage</button>`, () => {
+    const inp = $('#tq');
+    const check = () => {
+      const v = String(inp.value || '').trim();
+      if(!/^\d{1,4}$/.test(v)){ inp.value = ''; beep(false); toast('Tapez le nombre avec le clavier du téléphone.'); inp.focus(); return; }
+      C.tries = (C.tries || 0) + 1; saveDraft();
+      if(+v === n){ C.typed = n; saveDraft(); return sendShelf(); }
+      beep(false);
+      openSheet(`<h3>❌ Ça ne correspond pas</h3>
+        <div class="card" style="margin-top:10px;font-size:18px;font-weight:700">Votre nombre (${esc(v)}) n’est pas égal à ce qui a été scanné.</div>
+        <div class="sub">Recomptez l’étagère avec les yeux. Si un article n’a pas été scanné, scannez-le. Si vous ne savez pas, recommencez l’étagère.</div>
+        <button class="go" id="m1" style="font-size:20px">🔢 Recompter et retaper</button>
+        <button class="go" id="m2">🔫 Scanner un article oublié</button>
+        <button class="ghost" id="m3">🔄 Recommencer toute l’étagère</button>`, () => {
+        $('#m1').onclick = finishShelf;
+        $('#m2').onclick = () => { closeSheet(); render(); };
+        $('#m3').onclick = () => openSheet(`<h3>Recommencer l’étagère ?</h3><div class="sub">Tous les scans de cette étagère seront effacés. Vous rescannez tout, un article à la fois.</div>
+          <button class="go bad" id="r1">Oui, tout recommencer</button><button class="ghost" id="r0">Non</button>`, () => {
+          $('#r1').onclick = () => { C.restarts = (C.restarts || 0) + 1; C.items = []; saveDraft(); closeSheet(); render(); toast('Étagère effacée. Scannez le premier article.'); };
+          $('#r0').onclick = finishShelf;
+        }, true);
+      }, true);
+    };
+    inp.onkeydown = e => { if(e.key === 'Enter'){ e.preventDefault(); check(); } };
+    $('#t1').onclick = check;
+    $('#t0').onclick = () => { closeSheet(); render(); };
+    setTimeout(() => inp.focus(), 60);
+  }, true);
+}
+function sendShelf(){
   const n = C.items.reduce((a, i) => a + i.count, 0);
   const noPic = C.items.filter(it => !picOf(it)).length;
   openSheet(`<h3>${C.items.length ? 'Envoyer ce comptage ?' : 'Cette étagère est vide ?'}</h3>
@@ -718,6 +770,7 @@ function finishShelf(){
     $('#s1').onclick = () => {
       if(!user){ closeSheet(); lock(); return; }
       const body = { opId: rid('sc'), location: C.loc, zone: C.zone, spot: C.spot, at: new Date().toISOString(), check: C.check || '',
+        typed: C.typed == null ? '' : C.typed, tries: C.tries || 0, ignored: C.ignored || 0, restarts: C.restarts || 0,
         items: C.items.map(it => ({ barcode: it.barcode, name: it.name, count: it.count, photo: it.photo || '' })) };
       QUEUE.push({ kind:'count', body, by: user.name, hash: user.hash });
       if(DATA && DATA.recount && !C.check) DATA.recount = DATA.recount.filter(r => !(r[0] === C.loc && r[2] === C.spot));
@@ -889,8 +942,9 @@ function adminScan(gi){
   const g = VAL.groups[gi]; if(!g) return;
   const me = g.me || (g.me = {});   // k → { barcode, name, qty }
   const add = raw => {
-    const code = aliasOf(String(raw || '').trim());
+    const code = aliasOf(fixAzerty(raw));
     if(!/^\d{4,20}$/.test(code)){ beep(false); toast('Code illisible. Rescannez.'); return; }
+    if(scanDup(code)) return;
     const k = bkey(code);
     if(!me[k]){ const r = groupRows(g).find(x => x.k === k); me[k] = { barcode: r ? r.bc : code, name: (r && r.name) || nameOf(code) || '', qty: 0 }; }
     me[k].qty++; beep(true); draw();
@@ -1115,8 +1169,9 @@ async function mtfLoad(){
   MTF.busy = false; render();
 }
 function mtfAdd(raw){
-  const code = aliasOf(String(raw || '').trim());
+  const code = aliasOf(fixAzerty(raw));
   if(!/^\d{3,14}$/.test(code)){ beep(false); toast('Code illisible. Rescannez.'); return; }
+  if(scanDup(code)) return;
   const k = bkey(code), st = (MTF.stock || []).find(x => bkey(x.barcode) === k);
   const l = MTF.lines[k] = MTF.lines[k] || { barcode: st ? st.barcode : code, name: (st && st.name) || nameOf(code) || '', qty: 0 };
   l.qty++; beep(true); render();
@@ -1562,7 +1617,7 @@ function lookHTML(){
 }
 function bindLook(){
   const inp = $('#lscan');
-  const take = raw => { raw = String(raw || '').trim(); if(!raw) return;
+  const take = raw => { raw = fixAzerty(raw); if(!raw) return;
     if(!/^\d{4,14}$/.test(raw)){ beep(false); toast(parseShelf(raw) ? 'C’est une étiquette d’étagère. Scannez le produit.' : 'Code illisible : vérifiez la langue du clavier et rescannez.'); return; }
     beep(true); LK = { bc: aliasOf(raw), qty: 1, busy:false, res:null, err:'' }; render(); };
   inp.onkeydown = e => { if(e.key === 'Enter'){ e.preventDefault(); const v = inp.value; inp.value = ''; take(v); } };
@@ -1727,8 +1782,9 @@ function bindFl(){
   document.querySelectorAll('[data-fq]').forEach(b => b.onclick = () => { const v = b.dataset.fq, i = v.lastIndexOf('|'), key = v.slice(0, i), dd = v.slice(i + 1); const cur = flQtyOf(key); FL.edit[key] = Math.max(0, cur + Number(dd)); render(); });
   if(d && d.open){
     const inp = $('#flscan');
-    const take = raw => { raw = String(raw || '').trim(); if(!raw) return;
+    const take = raw => { raw = fixAzerty(raw); if(!raw) return;
       if(!/^\d{3,14}$/.test(raw)){ beep(false); toast('Code illisible : vérifiez la langue du clavier et rescannez.'); return; }
+      if(scanDup(raw)) return;
       const bc = aliasOf(raw), k = bkey(bc), want = flWant();
       const l = want.find(x => bkey(x.barcode) === k && flGot(x) < x.qty) || want.find(x => bkey(x.barcode) === k);
       if(!l){ beep(false); toast('Pas sur la liste : gardez-le à l’entrepôt.'); return; }
@@ -1898,9 +1954,10 @@ function rfHTML(){
 }
 function bindRf(){
   const inp = $('#rfscan');
-  const take = raw => { raw = String(raw || '').trim(); if(!raw) return;
+  const take = raw => { raw = fixAzerty(raw); if(!raw) return;
     if(parseShelf(raw)){ beep(false); toast('Pas besoin de l’étiquette : scannez le produit.'); return; }
     if(!/^\d{3,14}$/.test(raw)){ beep(false); toast('Code illisible : vérifiez la langue du clavier et rescannez.'); return; }
+    if(scanDup(raw)) return;
     rfAdd(aliasOf(raw));
   };
   inp.onkeydown = e => { if(e.key === 'Enter'){ e.preventDefault(); const v = inp.value; inp.value = ''; take(v); } };
@@ -2070,8 +2127,9 @@ function sosHTML(){
 }
 function bindSos(){
   const loc = curLoc(), inp = $('#sscan');
-  const take = raw => { raw = String(raw || '').trim(); if(!raw) return;
+  const take = raw => { raw = fixAzerty(raw); if(!raw) return;
     if(!/^\d{3,14}$/.test(raw)){ beep(false); toast('Code illisible : vérifiez la langue du clavier et rescannez.'); return; }
+    if(scanDup(raw)) return;
     sosAdd(aliasOf(raw)); };
   inp.onkeydown = e => { if(e.key === 'Enter'){ e.preventDefault(); const v = inp.value; inp.value = ''; take(v); } };
   $('#sok').onclick = () => { const v = inp.value; inp.value = ''; take(v); };
