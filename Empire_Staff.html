@@ -183,6 +183,7 @@ main{padding:14px 14px calc(110px + env(safe-area-inset-bottom));max-width:640px
 .vtab tr.decided td{background:var(--ok-soft)}
 .vtab td.dec{font-weight:800;color:var(--ok);font-size:16px;line-height:1.1}.vtab td.dec small{display:block;font-size:11px;font-weight:600;color:var(--muted)}
 .pick{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.pick button{flex:1 1 40%;padding:16px 8px;font-size:18px;font-weight:800;border-radius:14px;border:2px solid var(--line);background:var(--card,#fff)}
+.kpad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}.kpad button{height:60px;border-radius:16px;border:0;background:var(--sunk);color:var(--ink);font-size:26px;font-weight:800;touch-action:manipulation}.kpad button:active{filter:brightness(.88)}.kpad .kok{grid-column:span 2;background:var(--ok);color:#fff}.kpad .kok.w3{grid-column:span 3}
 .numin{display:flex;gap:8px;align-items:center;justify-content:center;margin:10px 0}.numin input{width:110px;font-size:30px;text-align:center;padding:10px;border-radius:14px;border:2px solid var(--line)}.numin button{width:56px;height:56px;font-size:28px;border-radius:14px;border:0;background:var(--sunk)}
 .motb{border-radius:var(--r);padding:14px 16px;margin:0 0 12px;background:#fff7ed;border:3px solid #f59e0b}.motb .mh{font-weight:800;font-size:17px;margin-bottom:6px}.motb .mtx{font-size:19px;line-height:1.35;white-space:pre-wrap}.motb img{max-width:100%;max-height:260px;border-radius:12px;margin-top:8px;display:block}
 .mcard{display:block;width:100%;text-align:left;border:0;border-radius:var(--r);padding:18px;margin:0 0 14px;background:var(--card,#fff);box-shadow:0 1px 4px rgba(0,0,0,.08)}
@@ -747,7 +748,7 @@ function finishShelf(){
   openSheet(`<h3>✋ Comptez avec vos yeux</h3>
     <div class="sub">${esc(C.zone)} · ${esc(spotLabel(C.loc, C.zone, C.spot))}</div>
     <div class="card" style="margin-top:10px;font-size:18px;font-weight:700">Combien d’articles y a-t-il sur cette étagère${C.check ? ' (seulement les produits à vérifier)' : ''} ? Tiroir compris.</div>
-    <input id="tq" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="Nombre d’articles" style="width:100%;font-size:30px;font-weight:800;text-align:center;padding:14px;margin:10px 0;box-sizing:border-box">
+    <input id="tq" type="text" inputmode="none" data-pad autocomplete="off" placeholder="Nombre d’articles" style="width:100%;font-size:30px;font-weight:800;text-align:center;padding:14px;margin:10px 0;box-sizing:border-box">
     <button class="go ok" id="t1" style="font-size:22px">Valider</button><button class="ghost" id="t0">Revenir au comptage</button>`, () => {
     const inp = $('#tq');
     const check = () => {
@@ -941,7 +942,7 @@ function decideCard(gi, k){
     <div class="sub" style="text-align:center">Stock actuel : ${r.now}</div>
     <div class="pick">${cs.map((c, ci) => `<button data-from="${ci}">= ${esc(c.by)} (${r.v[ci]})</button>`).join('')}</div>
     <div class="sub" style="text-align:center">Ou mon chiffre, après avoir compté :</div>
-    <div class="numin"><button id="dm">−</button><input id="dq" type="number" inputmode="numeric" min="0" value="${start}"><button id="dp">+</button></div>
+    <div class="numin"><button id="dm">−</button><input id="dq" type="text" inputmode="none" data-pad value="${start}"><button id="dp">+</button></div>
     <button class="go ok" id="dok">✔ Mon chiffre</button>
     <button class="go" id="drc" style="background:var(--warn)">🔍 À recompter (garde son stock)</button>
     ${dd || tick[k] ? `<button class="ghost" id="dclr">Effacer ma décision</button>` : ''}
@@ -1284,7 +1285,7 @@ function encHTML(){
     <div class="sect">2 · Photo des articles</div>
     <div class="mphotos">${ENC.photos.map((p, i) => `<div><img src="${p}" alt=""><button class="x" data-ex="${i}" aria-label="Retirer">✕</button></div>`).join('')}${ENC.photos.length < 4 ? `<button class="add" data-act="ephoto" aria-label="Prendre une photo">📷</button>` : ''}</div>
     <div class="sect">3 · Le prix total (F CFA)</div>
-    <input class="mtotal" id="etotal" inputmode="numeric" placeholder="0" value="${n ? fmt(n) : ''}">
+    <input class="mtotal" id="etotal" inputmode="none" data-pad placeholder="0" value="${n ? fmt(n) : ''}">
     <div class="sect">4 · Payé comment ?</div>
     <div class="bigpick">${[['cash', '💵 Espèces'], ['orange', '🟠 Orange'], ['wave', '🌊 Wave'], ['bank', '🏦 Virement']].map(([k, l]) => `<button data-epay="${k}" class="${ENC.method === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <input id="enote" class="mtotal" style="font-size:18px;font-weight:600;text-align:left" placeholder="Note (facultatif) : nom du client…" value="${esc(ENC.note)}">
@@ -1387,9 +1388,9 @@ function unkHTML(){
       <label class="sub" style="display:block;margin-top:10px">Nom</label>
       <input class="uf" data-f="name" value="${esc(it.knownAs || '')}" placeholder="Marque – Produit – Taille" style="width:100%;padding:13px;border-radius:12px;border:2px solid var(--line);background:var(--surface);color:var(--ink);font-size:17px">
       <label class="sub" style="display:block;margin-top:8px">Prix de vente (F)</label>
-      <input class="uf" data-f="price" inputmode="numeric" placeholder="ex. 5000" style="width:100%;padding:13px;border-radius:12px;border:2px solid var(--line);background:var(--surface);color:var(--ink);font-size:17px">
+      <input class="uf" data-f="price" inputmode="none" data-pad placeholder="ex. 5000" style="width:100%;padding:13px;border-radius:12px;border:2px solid var(--line);background:var(--surface);color:var(--ink);font-size:17px">
       <label class="sub" style="display:block;margin-top:8px">Coût d’achat (facultatif) — touchez F / $ pour changer</label>
-      <div style="display:flex;gap:6px"><input class="uf" data-f="cost" inputmode="decimal" placeholder="—" style="flex:1;min-width:0;padding:13px;border-radius:12px;border:2px solid var(--line);background:var(--surface);color:var(--ink);font-size:17px"><button class="ghost" data-cur="CFA" style="width:64px;flex:none;margin:0;padding:0;font-size:18px">F</button></div>
+      <div style="display:flex;gap:6px"><input class="uf" data-f="cost" inputmode="none" data-pad="dec" placeholder="—" style="flex:1;min-width:0;padding:13px;border-radius:12px;border:2px solid var(--line);background:var(--surface);color:var(--ink);font-size:17px"><button class="ghost" data-cur="CFA" style="width:64px;flex:none;margin:0;padding:0;font-size:18px">F</button></div>
       <div class="vbtns"><button class="go ok" data-usave="${i}">Enregistrer</button><button class="ghost" data-uign="${i}">Ignorer</button></div></div>`;
   });
   return h;
@@ -1467,6 +1468,47 @@ function beep(ok){
   } catch(e){}
   if(navigator.vibrate) navigator.vibrate(ok ? 30 : [80, 60, 80]);
 }
+// 🔢 Pavé de chiffres à l'écran (10 déc. 2026) pour les champs data-pad : le clavier de l'iPhone
+// ne s'ouvre pas quand le scanner est branché, donc on tape sur ce pavé. Un scan (touches très
+// rapides) tombé dans ces champs est annulé : il ne peut pas changer le nombre.
+(function(){
+  let el = null, pad = null;
+  const show = inp => {
+    if(pad) pad.remove(); el = inp;
+    const dec = inp.dataset.pad === 'dec';
+    pad = document.createElement('div'); pad.className = 'kpad';
+    pad.innerHTML = ['1','2','3','4','5','6','7','8','9','C','0','⌫'].concat(dec ? ['.', 'OK'] : ['OK'])
+      .map(k => `<button type="button" data-kk="${k}" class="${k === 'OK' ? 'kok' + (dec ? '' : ' w3') : ''}">${k === 'OK' ? '✔ OK' : k}</button>`).join('');
+    const box = inp.parentElement && /\b(scanin|numin)\b/.test(inp.parentElement.className) ? inp.parentElement : inp;
+    box.after(pad);
+    pad.addEventListener('pointerdown', e => e.preventDefault());   // le champ garde le focus
+    pad.addEventListener('click', e => { const b = e.target.closest('[data-kk]'); if(b && el) press(b.dataset.kk); });
+  };
+  const press = k => {
+    const inp = el; if(!inp || !inp.isConnected) return;
+    if(k === 'OK'){ inp.dispatchEvent(new KeyboardEvent('keydown', { key:'Enter', bubbles:true, cancelable:true })); if(inp.isConnected && document.activeElement === inp){ inp.blur(); if(pad) pad.remove(); pad = null; } return; }
+    let v = inp.value, a = v.length, b = v.length;
+    try { if(inp.selectionStart != null && inp.selectionEnd > inp.selectionStart){ a = inp.selectionStart; b = inp.selectionEnd; } } catch(e){}
+    if(k === 'C') v = '';
+    else if(k === '⌫') v = a < b ? v.slice(0, a) + v.slice(b) : v.slice(0, -1);
+    else if(k === '.' && v.includes('.')) return;
+    else v = v.slice(0, a) + k + v.slice(b);
+    inp.value = v; try { inp.setSelectionRange(v.length, v.length); } catch(e){}
+    inp.dispatchEvent(new Event('input', { bubbles:true }));
+  };
+  document.addEventListener('focusin', e => { const t = e.target;
+    if(t && t.matches && t.matches('input[data-pad]')){ if(t !== el || !pad || !pad.isConnected) show(t); }
+    else if(pad && t && t.tagName === 'INPUT'){ pad.remove(); pad = null; el = null; } });
+  // Scan tombé dans un champ du pavé : touches à moins de 40 ms d'écart → annulé.
+  let lastK = 0, burst = 0, before = null;
+  document.addEventListener('keydown', e => { const t = e.target;
+    if(!e.isTrusted || !t || !t.matches || !t.matches('input[data-pad]')) return;
+    const now = Date.now(), fast = now - lastK < 40; lastK = now;
+    if(!fast){ burst = 0; before = t.value; }
+    burst++;
+    if(e.key === 'Enter' && fast && burst >= 4){ e.preventDefault(); e.stopImmediatePropagation(); t.value = before == null ? '' : before; t.dispatchEvent(new Event('input', { bubbles:true })); burst = 0; toast('Scan ignoré : tapez le nombre sur le pavé.'); }
+  }, true);
+})();
 let toastT;
 function toast(msg){ const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 3200); }
 function openSheet(html, bind, modal){
@@ -2190,7 +2232,7 @@ function sosUnknown(bc, name){
   const draw = () => openSheet(`<h3>${name ? 'Pas de prix pour ce produit' : 'Produit inconnu'}</h3><div class="sub">${esc(name || bc)}</div>
     ${photo ? `<div class="card" style="text-align:center;margin-top:8px"><img src="${esc(localPhoto({ photo }))}" alt="" style="max-height:160px;max-width:100%;border-radius:10px"></div>` : ''}
     <button class="ghost" id="uph">📷 ${photo ? 'Reprendre la photo' : 'Prendre la photo du produit'}</button>
-    <div class="sub" style="margin-top:12px">Prix (F CFA)</div><div class="scanin"><input id="upr" inputmode="numeric" placeholder="ex. 5000"></div>
+    <div class="sub" style="margin-top:12px">Prix (F CFA)</div><div class="scanin"><input id="upr" inputmode="none" data-pad placeholder="ex. 5000"></div>
     <div class="sub" style="margin-top:6px">1981 vérifiera ce prix.</div>
     <button class="go" id="uok">Ajouter au panier</button><button class="ghost" id="ux">Annuler</button>`, () => {
     $('#ux').onclick = closeSheet;
@@ -2210,7 +2252,7 @@ function sosPaid(i){
   const it = CART[i]; if(!it) return;
   const o = autoOffs(curLoc()), due = lineDue(i, o), normal = it.price * it.qty;
   openSheet(`<h3>✏️ Prix payé</h3><div class="sub">${esc(it.name)} · ${it.qty} × ${fmt(it.price)} F = <b>${fmt(normal)} F</b></div>
-    <div class="scanin" style="margin-top:10px"><input id="ppv" inputmode="numeric" value="${due}" style="font-size:28px;font-weight:900;text-align:right"></div>
+    <div class="scanin" style="margin-top:10px"><input id="ppv" inputmode="none" data-pad value="${due}" style="font-size:28px;font-weight:900;text-align:right"></div>
     <div class="sub" style="margin-top:6px">Une remise est enregistrée à votre nom (${esc(user ? user.name : '')}).</div>
     <button class="go" id="ppok">OK</button>${it.paid != null ? '<button class="ghost" id="ppreset">Remettre le prix normal</button>' : ''}<button class="ghost" id="ppx">Annuler</button>`, () => {
     const inp = $('#ppv'); setTimeout(() => { inp.focus(); inp.select(); }, 50);
@@ -2234,7 +2276,7 @@ function sosPay(){
   const draw = () => openSheet(`<h3>Le client paie comment ?</h3><div class="tot">${fmt(tot)} F</div>
     <div class="paybtns">${Object.keys(PAYS).map(k => `<button data-pm="${k}">${PAYS[k]}</button>`).join('')}</div>
     <div class="sub" style="margin-top:12px">Cash : combien le client donne ? (facultatif)</div>
-    <div class="scanin"><input id="prec" inputmode="numeric" placeholder="ex. 10000" value="${esc(rec)}"></div>
+    <div class="scanin"><input id="prec" inputmode="none" data-pad placeholder="ex. 10000" value="${esc(rec)}"></div>
     <div id="pchg" style="font-size:22px;font-weight:900;margin-top:6px;color:var(--ok)"></div>
     <button class="ghost" id="pmx">Revenir au panier</button>`, () => {
     const r = $('#prec'), chg = () => { rec = r.value; const v = Number(String(r.value).replace(/\D/g, '')) || 0; $('#pchg').textContent = v >= tot && v ? 'À rendre : ' + fmt(v - tot) + ' F' : v ? 'Il manque ' + fmt(tot - v) + ' F' : ''; };
