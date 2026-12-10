@@ -53,6 +53,26 @@ input.t:focus{border-color:var(--blue);outline:0}
 .center{text-align:center}
 .pill{display:inline-block;background:#fff6e5;color:#9a3412;border-radius:99px;padding:2px 10px;font-size:14px;font-weight:700}
 </style>
+<script>
+// 🔫 AZERTY → chiffres (10 déc. 2026), identique dans toutes les applis Boutique 1981.
+// Un scanner sur un téléphone / PC en clavier français tape à"&§… au lieu de 0316…
+// Quand un champ ne contient QUE ces touches (≥ 4), on le remet en chiffres avant que l'appli le lise.
+// Rien ne change pour un vrai nom tapé à la main ni pour un code déjà en chiffres.
+(function(){
+  var M = { '&':'1', 'é':'2', '"':'3', "'":'4', '(':'5', '§':'6', '-':'6', 'è':'7', '!':'8', '_':'8', 'ç':'9', 'à':'0' };
+  function only(s){ if(!s) return false; for(var i = 0; i < s.length; i++) if(!M[s[i]]) return false; return true; }
+  function conv(s){ var o = ''; for(var i = 0; i < s.length; i++) o += M[s[i]] || s[i]; return o; }
+  function fix(el, min){
+    if(!el || el.tagName !== 'INPUT' || el.type === 'number' || el.type === 'checkbox' || el.type === 'radio' || el.type === 'file') return;
+    var v = el.value; if(!v){ el._az = 0; return; }
+    var t = v.trim(), m = el._az && Date.now() - el._az < 1500 ? /^(\d*)(.*)$/.exec(t) : null;
+    if(m && m[1] && m[2] && only(m[2])){ el.value = m[1] + conv(m[2]); el._az = Date.now(); return; }   // suite d'un scan déjà converti
+    if(t.length >= min && only(t)){ el.value = conv(t); el._az = Date.now(); }
+  }
+  document.addEventListener('keydown', function(e){ if(e.key === 'Enter') fix(e.target, 4); }, true);
+  document.addEventListener('input', function(e){ fix(e.target, 6); }, true);
+})();
+</script>
 </head>
 <body>
 <div id="app"></div>

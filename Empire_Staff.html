@@ -199,6 +199,26 @@ main{padding:14px 14px calc(110px + env(safe-area-inset-bottom));max-width:640px
 .mini{width:34px;height:34px;object-fit:contain;border-radius:6px;vertical-align:middle;background:#fff;margin-right:6px}
 @media (prefers-color-scheme:dark){:root{--bg:#150b11;--surface:#21131b;--sunk:#1a0f16;--ink:#f7ecf2;--muted:#b39aa8;--line:#3a2530;--brand:#e0428a;--brand-soft:#4a1a32;--ok-soft:#173a29;--warn-soft:#432a10;--bad-soft:#45191c;--ok:#5fd39a;--warn:#f3a65a;--bad:#ff7d84}}
 </style>
+<script>
+// 🔫 AZERTY → chiffres (10 déc. 2026), identique dans toutes les applis Boutique 1981.
+// Un scanner sur un téléphone / PC en clavier français tape à"&§… au lieu de 0316…
+// Quand un champ ne contient QUE ces touches (≥ 4), on le remet en chiffres avant que l'appli le lise.
+// Rien ne change pour un vrai nom tapé à la main ni pour un code déjà en chiffres.
+(function(){
+  var M = { '&':'1', 'é':'2', '"':'3', "'":'4', '(':'5', '§':'6', '-':'6', 'è':'7', '!':'8', '_':'8', 'ç':'9', 'à':'0' };
+  function only(s){ if(!s) return false; for(var i = 0; i < s.length; i++) if(!M[s[i]]) return false; return true; }
+  function conv(s){ var o = ''; for(var i = 0; i < s.length; i++) o += M[s[i]] || s[i]; return o; }
+  function fix(el, min){
+    if(!el || el.tagName !== 'INPUT' || el.type === 'number' || el.type === 'checkbox' || el.type === 'radio' || el.type === 'file') return;
+    var v = el.value; if(!v){ el._az = 0; return; }
+    var t = v.trim(), m = el._az && Date.now() - el._az < 1500 ? /^(\d*)(.*)$/.exec(t) : null;
+    if(m && m[1] && m[2] && only(m[2])){ el.value = m[1] + conv(m[2]); el._az = Date.now(); return; }   // suite d'un scan déjà converti
+    if(t.length >= min && only(t)){ el.value = conv(t); el._az = Date.now(); }
+  }
+  document.addEventListener('keydown', function(e){ if(e.key === 'Enter') fix(e.target, 4); }, true);
+  document.addEventListener('input', function(e){ fix(e.target, 6); }, true);
+})();
+</script>
 </head>
 <body>
 <header class="bar"><button id="back" hidden aria-label="Retour">‹</button><h1 id="title">Empire Staff</h1><span class="net" id="net"></span><button id="who" hidden></button></header>
