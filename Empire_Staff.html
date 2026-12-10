@@ -1083,10 +1083,12 @@ function groupTicks(g){
   return g.tick;
 }
 function groupDec(g){ return g.dec || (g.dec = {}); }
-function concordGroups(){ const vl = valLoc(); return (VAL.groups || []).filter(g => { if(g.location !== vl) return false; const cs = g.counts.slice(-2); return cs.length === 2 && cs[1].status === 'Concordant' && !cs.some(c => c.note) && !Object.keys(groupTicks(g)).length && !Object.keys(groupDec(g)).length; }); }
+function concordGroups(){ const vl = valLoc(); return (VAL.groups || []).filter(g => { if(g.location !== vl) return false; const cs = g.counts.slice(-2); return cs.length === 2 && cs[1].status === 'Concordant' && !g.userTick && !Object.keys(groupDec(g)).length; }); }
+// 10 déc. : 2 comptages identiques = on les croit, même si l'ancien stock de l'étagère dit autre chose
+// (produits « en stock mais absents des 2 comptages » → 0 sur cette étagère). Sauf si l'Admin a touché aux 🔍 ou décidé un produit.
 function bulkValidate(){
   const list = concordGroups(); if(!list.length || BULK.on) return;
-  openSheet(`<h3>✔ Valider ${list.length} étagère(s) ?</h3><div class="sub">Seulement celles comptées 2 fois avec les mêmes chiffres. Le stock de chaque étagère sera mis à jour (ventes depuis déduites).</div><button class="go ok" id="bok">Oui, tout valider</button><button class="ghost" id="bx">Annuler</button>`, () => {
+  openSheet(`<h3>✔ Valider ${list.length} étagère(s) ?</h3><div class="sub">${esc(locName(valLoc()))} : seulement celles comptées 2 fois avec les mêmes chiffres. Le stock de chaque étagère devient ce qui a été compté (ventes depuis déduites).${list.some(g => Object.keys(groupTicks(g)).length) ? '<br><b>Les produits de l’ancien stock que personne n’a trouvés passent à 0 sur ces étagères.</b>' : ''}</div><button class="go ok" id="bok">Oui, tout valider</button><button class="ghost" id="bx">Annuler</button>`, () => {
     $('#bx').onclick = closeSheet;
     $('#bok').onclick = async () => {
       closeSheet();
@@ -1114,7 +1116,7 @@ function bindVal(){
   if(BULK.on){ document.querySelectorAll('[data-keep],[data-rec]').forEach(b => b.disabled = true); return; }
   document.querySelectorAll('[data-pc]').forEach(td => td.onclick = () => { if(BULK.on) return; const [gi, k] = td.dataset.pc.split('|'); decideCard(+gi, k); });
   document.querySelectorAll('[data-me]').forEach(b => b.onclick = () => { if(!BULK.on) adminScan(+b.dataset.me); });
-  document.querySelectorAll('[data-tk]').forEach(c => c.onchange = () => { const [gi, k] = c.dataset.tk.split('|'); const g = VAL.groups[+gi]; if(!g) return; const t = groupTicks(g); if(c.checked) t[k] = 1; else delete t[k]; render(); });
+  document.querySelectorAll('[data-tk]').forEach(c => c.onchange = () => { const [gi, k] = c.dataset.tk.split('|'); const g = VAL.groups[+gi]; if(!g) return; const t = groupTicks(g); if(c.checked) t[k] = 1; else delete t[k]; g.userTick = 1; render(); });
   document.querySelectorAll('[data-keep]').forEach(b => b.onclick = () => { const [gi, id] = b.dataset.keep.split('|'); decide(+gi, 'garder', id, b); });
   document.querySelectorAll('[data-rec]').forEach(b => b.onclick = () => decide(+b.dataset.rec, 'recompter', '', b));
 }
