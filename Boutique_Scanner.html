@@ -2013,6 +2013,13 @@ input,select{font-family:inherit}
         <div id="lbl-body"></div>
       </div>
 
+      <!-- Paper sales 5 & 9 Dec: products to add / prices to check (admin only, ticks kept on this device) -->
+      <div class="admin-card" style="grid-column:1/-1" id="pv-card">
+        <div class="admin-card-title">⚠️ À vérifier – ventes papier (5 et 9 déc.)</div>
+        <div style="font-size:12px;color:var(--ink3);margin-bottom:8px">Produits vendus pendant l'absence de la caisse. Ajoutez le produit ou corrigez le prix, puis appuyez sur « ✓ Fait ». (Les coches sont gardées sur cet appareil.)</div>
+        <div id="pv-body"></div>
+      </div>
+
       <!-- Prices per store -->
       <div class="admin-card" style="grid-column:1/-1">
         <div class="admin-card-title">💲 Liste des prix par magasin</div>
@@ -2873,7 +2880,7 @@ function showScreen(s) {
     renderDriverAdmin();
     renderCashCheck(false);
     renderTop25();
-    renderExWatch('ex-admin-body'); renderLosses(); loadLosses(true); renderPriceAdmin(); renderPtAdmin(); try { renderLotAdmin(); } catch(e){} try { renderPromoAdmin(); } catch(e){} _renderPricePinStatus(); loadPriceList(true); loadPriceTasks(true); loadActivityLog(true);
+    renderExWatch('ex-admin-body'); renderLosses(); loadLosses(true); renderPriceAdmin(); renderPtAdmin(); try { renderPaperVerify(); } catch(e){} try { renderLotAdmin(); } catch(e){} try { renderPromoAdmin(); } catch(e){} _renderPricePinStatus(); loadPriceList(true); loadPriceTasks(true); loadActivityLog(true);
     renderTransferAdmin();
     refreshTransfers();
     renderCustomerRequests();
@@ -17195,5 +17202,59 @@ closeSale = function(){
   </div>
 </div>
 
+
+<script>
+// ── ⚠️ À vérifier – ventes papier (5 et 9 déc. 2026, Balkuy) ──
+const PV_ITEMS = [
+  // [id, section, produit, détail]
+  ['m1','missing','eos Pomegranate Raspberry body mist','pas dans le système · code 840044715214 · prix à fixer (sam. 5 déc.)'],
+  ['m2','missing',"Victoria's Secret Love Spell Brûlée mist",'pas de code-barres · vendu 9 000 (estimé, sam. 5 déc.)'],
+  ['m3','missing',"Levi's ensemble 2 pièces",'vendu 2 500 (sam. 5 déc.)'],
+  ['m4','missing',"Levi's jean",'vendu 4 000 (sam. 5 déc.)'],
+  ['m5','missing','The Ordinary Caffeine 5%','pas de code · vendu 1 500, boîte ouverte, déjà en solde (sam. 5 déc.)'],
+  ['m6','missing','Aromaguru huile ricin/romarin','code 816212029568 · vendu 1 500 (sam. 5 déc.)'],
+  ['m7','missing','ZMC gloss Miranda (IBLG303)','code 815600023034 · vendu 500 (sam. 5 déc.)'],
+  ['m8','nopx','Nivea Shea Nourish 20 oz','dans le système mais SANS PRIX · vendu 12 000 (sam. 5 déc., estimé)'],
+  ['m9','missing','Miss Mari savon Orange collagène','code 8859587314114 · dans le lot 3 savons = 5 000 (mer. 9 déc.)'],
+  ['m10','missing','Miss Mari savon Riz au lait','code 8859587317115 · dans le lot 3 savons = 5 000 (mer. 9 déc.)'],
+  ['m11','missing','Maybelline Fit Me 315 Soft Honey','code 041554238778 · vendu 5 000 (mer. 9 déc.)'],
+  ['m12','missing','Yarrison débardeurs (lot de 3)','vendu 6 000 (mer. 9 déc.)'],
+  ['m13','missing','Coffret gloss (12 teintes)','vendu 10 000 (mer. 9 déc.)'],
+  ['m14','missing','Hair Chemist Castor huile 357 ml','vendu 9 000 (mer. 9 déc.)'],
+  ['m15','missing',"Member's Mark eau, 40 bouteilles",'vendu 9 000 (mer. 9 déc.)'],
+  ['p1','price','Emergen-C Raspberry 30','système 8 000 → vendu 7 000'],
+  ['p2','price','Keri Original 900 ml','système 14 000 → vendu 10 000 (promo)'],
+  ['p3','price','Royal Basmati riz 9 kg','système 18 000 → vendu 19 000'],
+  ['p4','price','Badia Complete Seasoning','système 5 500 → vendu 6 000'],
+  ['p5','price','CareAll Chest Rub 113 g','système 3 000 → vendu 5 000'],
+  ['p6','price','Sensodyne Repair & Protect','système 8 000 → vendu 5 000'],
+  ['p7','price','Alpha Arbutin savon collagène','système 2 000 → lot de 3 savons à 5 000'],
+  ['p8','price','Miss Mari Gluta Kojic Papaya crème','système 10 000 → vendu 6 000'],
+  ['p9','price','Advanced Clinicals Vitamine C + Curcuma','système 12 000 → vendu 6 000'],
+  ['p10','price','Aveeno Daily Moisturizing gel douche','système 9 000 → vendu 5 000'],
+  ['p11','price','Advanced Clinicals Vitamine C crème 454 g','système 12 000 chacun → 2 vendus 12 000 au total']
+];
+function _pvDone(){ try { return JSON.parse(localStorage.getItem('bc_pv_done') || '{}') || {}; } catch(e){ return {}; } }
+function pvTick(id){
+  const d = _pvDone(); d[id] = new Date().toISOString();
+  try { localStorage.setItem('bc_pv_done', JSON.stringify(d)); } catch(e){}
+  renderPaperVerify();
+}
+function renderPaperVerify(){
+  const el = document.getElementById('pv-body'); if(!el) return;
+  const d = _pvDone();
+  const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const row = it => '<div class="ex-row"><div style="flex:1"><b>' + esc(it[2]) + '</b><div class="dlv-dim">' + esc(it[3]) + '</div></div>' +
+    '<button class="btn-sm btn-green" onclick="pvTick(\'' + it[0] + '\')">✓ Fait</button></div>';
+  const miss = PV_ITEMS.filter(it => (it[1] === 'missing' || it[1] === 'nopx') && !d[it[0]]);
+  const px = PV_ITEMS.filter(it => it[1] === 'price' && !d[it[0]]);
+  let h = '';
+  h += '<div class="dlv-lbl">📦 Produits absents / sans prix (' + miss.length + ')</div>' + (miss.length ? miss.map(row).join('') : '<div style="color:#15803d">✅ Tout est fait.</div>');
+  h += '<div class="dlv-lbl" style="margin-top:12px">💲 Prix différents : système → prix vendu (' + px.length + ')</div>' + (px.length ? px.map(row).join('') : '<div style="color:#15803d">✅ Tout est fait.</div>');
+  if(!miss.length && !px.length){ const c = document.getElementById('pv-card'); if(c) c.style.display = 'none'; }
+  el.innerHTML = h;
+}
+document.addEventListener('DOMContentLoaded', () => { try { renderPaperVerify(); } catch(e){} });
+</script>
 </body>
 </html>
