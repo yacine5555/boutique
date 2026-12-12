@@ -66,15 +66,43 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family
 .omc .who em{font-style:normal;font-weight:600;font-size:2.4vh;color:#3f3f46;display:block}
 .omc small{display:block;font:700 2.3vh var(--body);margin-top:1vh;color:#3f3f46}
 #pay .omc{margin-top:0}
-/* payment: Orange Money box + « Aussi accepté » side panel (cash, card/TPE) */
+/* ── Receipt look (12 Dec 2026): payment + « PAYÉ » screens are a till receipt on a grey counter ── */
+#pay,#thanks{background:#e4e4e7}
+#pay{flex-direction:row;align-items:center;justify-content:center;gap:3.5vw;padding:3vh 3vw;text-align:left}
+#thanks{align-items:center;justify-content:center}
+.paper{--mono:ui-monospace,"SF Mono",Menlo,Consolas,"Courier New",monospace;background:#fff;color:#000;width:36vw;max-height:92vh;padding:3.5vh 2.6vw 5vh;font:700 2.3vh/1.35 var(--mono);
+  box-shadow:0 8px 30px rgba(0,0,0,.18);display:flex;flex-direction:column;position:relative;text-align:left;
+  -webkit-mask:conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) 50%/2.4vh 100%;mask:conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) 50%/2.4vh 100%}
+.paper.done{width:40vw}
+.r-head{text-align:center}
+.r-logo{font:800 4.4vh/1.05 var(--display);letter-spacing:.01em}
+.r-sub{font-weight:700;font-size:2.1vh;color:#27272a;margin-top:.6vh}
+.r-cut{border:0;border-top:.45vh dashed #000;margin:1.8vh 0}
+.r-lines{display:flex;flex-direction:column;gap:1vh;overflow:hidden}
+.r-line{display:grid;grid-template-columns:1fr auto;column-gap:1.4vw;align-items:start}
+.r-line .n{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.r-line .q{grid-column:1;font-weight:600;font-size:1.9vh;color:#3f3f46}
+.r-line .p{grid-row:1;grid-column:2;white-space:nowrap}
+.r-more{text-align:center;color:#3f3f46;font-size:2vh}
+.r-row{display:flex;justify-content:space-between;gap:1vw;font-size:2.3vh}
+.r-total{display:flex;justify-content:space-between;align-items:baseline;margin-top:.4vh}
+.r-total span{font-size:3vh;font-weight:800}
+.r-total b{font:800 6.4vh/1 var(--display)}
+.r-foot{text-align:center;margin-top:1.8vh;font-size:2.1vh}
+.r-foot b{display:block;font:800 3.2vh var(--display);margin-bottom:.6vh}
+.stamp{align-self:center;margin:0 0 1.6vh;border:.6vh solid #15803d;color:#15803d;border-radius:12px;padding:.6vh 2.4vw;font:800 5.4vh/1 var(--display);letter-spacing:.06em;transform:rotate(-4deg)}
+.howpay{display:flex;flex-direction:column;gap:2.4vh;width:50vw}
+.hp-t{font:800 3.2vh var(--body);text-transform:uppercase;letter-spacing:.05em;color:#000}
+.cardico{width:6.4vh;height:auto;grid-row:span 2}
+/* payment: Orange Money box + « Aussi accepté » side panel (card/TPE) */
 .payrow{display:flex;gap:2.5vw;align-items:stretch;justify-content:center;margin-top:1vh;max-width:94vw}
-.also{background:#fff;border:1.2vh solid #000;border-radius:28px;padding:2.2vh 2.4vw;display:flex;flex-direction:column;justify-content:center;gap:2.2vh;text-align:left;min-width:22vw}
-.also-t{font:800 2.8vh var(--body);text-transform:uppercase;letter-spacing:.04em;color:#000;border-bottom:3px solid #000;padding-bottom:1vh}
+.also{background:#fff;border:.6vh solid #000;border-radius:22px;padding:2vh 2.4vw;display:flex;flex-direction:column;justify-content:center;gap:1.6vh;text-align:left}
+.also-t{font:800 2.4vh var(--body);text-transform:uppercase;letter-spacing:.04em;color:#000}
 .also-i{display:grid;grid-template-columns:auto 1fr;column-gap:1.2vw;align-items:center}
 .also-i span{font-size:5vh;line-height:1;grid-row:span 2}
 .also-i b{font:800 4vh var(--display);color:#000}
 .also-i small{font:700 2.2vh var(--body);color:#3f3f46}
-#pay .omc b{font-size:7.2vh}
+#pay .omc b{font-size:5.3vh;padding:0 1.5vw}
 /* idle / thanks */
 #idle,#thanks{flex-direction:column;align-items:center;justify-content:center;gap:4vh;text-align:center}
 .logo{font:800 11vh/1 var(--display);letter-spacing:-.02em}
@@ -115,22 +143,19 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family
   <div class="bag"><h2>Votre panier <span id="b-n"></span></h2><div class="lines" id="b-lines"></div><div class="disc" id="b-disc"></div><div class="total"><span>Total</span><b class="num" id="b-total"></b></div></div>
 </section>
 <section class="screen" id="pay">
-  <div class="lbl">À payer</div>
-  <div class="amt num" id="p-amt"></div>
-  <div class="payrow">
+  <div class="paper" id="p-paper"></div>
+  <div class="howpay">
+    <div class="hp-t">Comment payer</div>
     <div id="p-om"></div>
     <div class="also">
       <div class="also-t">Aussi accepté</div>
-      <div class="also-i"><span>💵</span><b>Espèces</b></div>
-      <div class="also-i"><span>💳</span><b>Carte bancaire</b><small>TPE · débit ou crédit</small></div>
+      <div class="also-i"><svg class="cardico" viewBox="0 0 48 32" aria-hidden="true"><rect x="1.5" y="1.5" width="45" height="29" rx="4" fill="#fff" stroke="#000" stroke-width="3"/><rect x="1.5" y="8" width="45" height="6" fill="#000"/><rect x="7" y="20" width="12" height="4" rx="1" fill="#000"/></svg><b>Carte bancaire</b><small>TPE · débit ou crédit</small></div>
     </div>
+    <div class="mm" id="p-mm"></div>
   </div>
-  <div class="mm" id="p-mm"></div>
 </section>
 <section class="screen" id="thanks">
-  <div class="crown">♛</div>
-  <div class="logo">Merci&nbsp;!</div>
-  <div class="tag" id="t-tag"></div>
+  <div class="paper done" id="t-paper"></div>
 </section>
 <div class="setup" id="setup">
   <h3>Écran client</h3>
@@ -160,8 +185,32 @@ function omCard(amount){
   const nm = OM_NAME[(S && S.loc) || lastLoc] || '';
   const who = nm ? `<div class="who"><em>Nom affiché à la confirmation</em>${esc(nm)}</div>` : '';
   return amt > 0
-    ? `<div class="omc"><span>Payer par Orange Money — composez</span><b class="num">*144*3*${c}*${amt}#</b>${who}<small>puis votre code secret</small></div>`
+    ? `<div class="omc"><span>Payer par Orange Money — composez</span><b class="num"${amt >= 1000000 ? ' style="font-size:4.6vh"' : ''}>*144*3*${c}*${amt}#</b>${who}</div>`
     : `<div class="omc"><span>Orange Money — code agent</span><b class="num">*144*3*${c}*Montant#</b>${who}</div>`;
+}
+const STORE_NAME = { 'Store 1':'Balkuy', 'Store 2':'Ouaga 2000' };
+function nowStr(){ const d = new Date(), z = n => String(n).padStart(2, '0'); return z(d.getDate()) + '/' + z(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + z(d.getHours()) + ':' + z(d.getMinutes()); }
+function receiptHTML(r, opt){
+  opt = opt || {};
+  const items = r.items || [], max = opt.max || 7;
+  const where = STORE_NAME[(S && S.loc) || lastLoc] || '';
+  let h = `<div class="r-head"><div class="r-logo">EMPIRE MARKET</div><div class="r-sub">${esc(where)}${where ? ' · ' : ''}${esc(opt.when || nowStr())}</div></div><hr class="r-cut">`;
+  if(items.length){
+    h += '<div class="r-lines">' + items.slice(0, max).map(it => `<div class="r-line"><div class="n">${esc(it.name)}</div><div class="p num">${esc(F(it.lineTotal))}</div>${it.qty > 1 ? `<div class="q">${it.qty} × ${esc(F(it.price))}</div>` : ''}</div>`).join('') + '</div>' +
+      (items.length > max ? `<div class="r-more">+ ${items.length - max} autre(s) article(s)</div>` : '') + '<hr class="r-cut">';
+    if(r.n) h += `<div class="r-row"><span>Articles</span><span class="num">${r.n}</span></div>`;
+    if(r.disc > 0) h += `<div class="r-row"><span>Remise</span><span class="num">−${esc(F(r.disc))}</span></div>`;
+  }
+  h += `<div class="r-total"><span>TOTAL</span><b class="num">${esc(F(r.total))}</b></div>`;
+  if(opt.paid){
+    h += '<hr class="r-cut">';
+    if(r.method) h += `<div class="r-row"><span>Payé par</span><span>${esc(r.method)}</span></div>`;
+    if(r.received > 0) h += `<div class="r-row"><span>Reçu</span><span class="num">${esc(F(r.received))}</span></div>`;
+    if(r.change > 0) h += `<div class="r-row"><span>Monnaie rendue</span><span class="num">${esc(F(r.change))}</span></div>`;
+    if(r.id) h += `<div class="r-row" style="color:#3f3f46;font-size:1.9vh"><span>Ticket</span><span>${esc(r.id)}</span></div>`;
+    h += '<hr class="r-cut"><div class="r-foot"><b>Merci !</b>À bientôt chez Empire Market</div>';
+  }
+  return h;
 }
 let loopSig = '', S = null, last = '', lastTop = '', loopTimer = null, loopI = 0, thanksTimer = null;
 
@@ -188,14 +237,16 @@ function render(){
   } else if(st.phase === 'pay'){
     clearInterval(loopTimer); loopTimer = null;
     show('pay');
-    $('#p-amt').textContent = F(st.total);
+    $('#p-paper').innerHTML = receiptHTML(st, { max: 7 });
     $('#p-om').innerHTML = omCard(st.total);
     const om = ls('cd_om') || '', wv = ls('cd_wave') || '';
     $('#p-mm').innerHTML = (om ? `<div class="om"><span>Orange Money</span><b class="num">${esc(om)}</b></div>` : '') + (wv ? `<div class="wv"><span>Wave</span><b class="num">${esc(wv)}</b></div>` : '');
   } else if(st.phase === 'thanks'){
     clearInterval(loopTimer); loopTimer = null;
     show('thanks');
-    $('#t-tag').innerHTML = st.change > 0 ? 'Monnaie rendue : <b>' + esc(F(st.change)) + '</b>' : 'À bientôt chez Empire Market';
+    const r = st.receipt;
+    $('#t-paper').innerHTML = '<div class="stamp">PAYÉ ✓</div>' + (r ? receiptHTML(r, { paid: true, max: 6, when: r.date && r.time ? r.date + ' ' + r.time : '' })
+      : '<div class="r-head"><div class="r-logo">EMPIRE MARKET</div></div><hr class="r-cut">' + (st.change > 0 ? `<div class="r-row"><span>Monnaie rendue</span><span class="num">${esc(F(st.change))}</span></div><hr class="r-cut">` : '') + '<div class="r-foot"><b>Merci !</b>À bientôt chez Empire Market</div>');
   } else {
     show('idle');
     $('#idle-tag').textContent = ({ 'Store 1':'Balkuy', 'Store 2':'Ouaga 2000' })[st.loc || lastLoc] || 'Bienvenue';
@@ -226,7 +277,7 @@ function receive(data){
   S = data;
   if(data.loc && data.loc !== lastLoc){ lastLoc = data.loc; ls('cd_loc', lastLoc); }
   $('#setup').classList.remove('on');
-  if(data.phase === 'thanks'){ clearTimeout(thanksTimer); thanksTimer = setTimeout(() => { if(S && S.phase === 'thanks'){ S = Object.assign({}, S, { phase:'idle' }); render(); } }, 9000); }
+  if(data.phase === 'thanks'){ clearTimeout(thanksTimer); thanksTimer = setTimeout(() => { if(S && S.phase === 'thanks'){ S = Object.assign({}, S, { phase:'idle' }); render(); } }, 12000); }
   render();
 }
 try { const bc = new BroadcastChannel('be-customer'); bc.onmessage = e => receive(e.data); } catch(e){}

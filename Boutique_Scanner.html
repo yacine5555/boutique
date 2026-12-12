@@ -16345,12 +16345,46 @@ function _cdIdleList(){
   _cdIdle = { t: Date.now(), list: out };
   return out;
 }
+// 12 Dec 2026 — receipt on the customer screen: the sale shown at payment is remembered (_cdPayId);
+// when that sale appears in allTransactions (any payment path: single, split, Mensualité) the screen
+// shows a « PAYÉ » receipt built from the closed transaction.
+let _cdPayId = '', _cdSeenN = -1;
+const _CD_PAY = { cash:'Espèces', orange:'Orange Money', wave:'Wave', bank:'Virement', monthly:'Mensualité', livraison:'À la livraison' };
+function _cdReceipt(t){
+  let method = _CD_PAY[t.payMethod] || t.payMethodLabel || '';
+  if(t.payMethod === 'split' && Array.isArray(t.splitPayments)) method = t.splitPayments.map(p => (_CD_PAY[p.method] || p.method) + ' ' + Math.round(p.amount || 0).toLocaleString('fr-FR')).join(' + ');
+  const list = Array.isArray(t.itemsList) ? t.itemsList : [];
+  const gross = list.reduce((a, i) => a + (i.price || 0) * (i.qty || 1), 0);
+  return { id: t.id || '', date: t.date || '', time: t.time || '', total: t.total || 0, method,
+    received: Number(t.cashReceived) || 0, change: Number(t.changeGiven) || 0,
+    items: list.map(i => ({ name: i.name, qty: i.qty || 1, price: i.price || 0, lineTotal: i.lineTotal ?? ((i.price || 0) * (i.qty || 1)) })),
+    n: list.reduce((a, i) => a + (i.qty || 1), 0), disc: Math.max(0, gross - (t.total || 0)) };
+}
+function _cdCheckPaid(){
+  try {
+    const n = allTransactions.length;
+    if(_cdSeenN < 0 || n < _cdSeenN){ _cdSeenN = n; return; }
+    if(n > _cdSeenN){
+      const last = allTransactions[n - 1]; _cdSeenN = n;
+      if(last && _cdPayId && last.id === _cdPayId){
+        _cdPayId = '';
+        _cdThanks = { at: Date.now(), change: Number(last.changeGiven) || 0, receipt: _cdReceipt(last) };
+      }
+    }
+  } catch(e){}
+}
 function _cdState(){
-  if(_cdThanks && Date.now() - _cdThanks.at < 9000) return { phase:'thanks', change: _cdThanks.change || 0, idle: _cdIdleList() };
+  _cdCheckPaid();
+  if(_cdThanks && Date.now() - _cdThanks.at < 12000) return { phase:'thanks', change: _cdThanks.change || 0, receipt: _cdThanks.receipt || null, idle: _cdIdleList() };
   const payOpen = document.getElementById('pay-method-modal') && document.getElementById('pay-method-modal').classList.contains('open');
   if(currentTxn && currentTxn.items.length){
     const total = getSaleTotal(currentTxn);
-    if(payOpen) return { phase:'pay', total };
+    if(payOpen){
+      _cdPayId = currentTxn.id;
+      const g = currentTxn.items.reduce((a, it) => a + (it.price || 0) * (it.qty || 1), 0);
+      return { phase:'pay', total, n: currentTxn.items.reduce((a, it) => a + (it.qty || 1), 0), disc: Math.max(0, g - total),
+        items: currentTxn.items.map(it => { const q = it.qty || 1; return { name: it.name, qty: q, price: it.price || 0, lineTotal: it.lineTotal ?? ((it.price || 0) * q) }; }) };
+    }
     const items = currentTxn.items.slice().reverse().map(it => {
       const q = it.qty || 1, base = (it.price || 0) * q, lt = it.lineTotal ?? base;
       return { name: it.name, barcode: it.barcode || '', price: it.price || 0, qty: q, lineTotal: lt, orig: lt < base ? base : 0, photo: productPhotoFor(it.barcode) || '' };
@@ -16380,7 +16414,7 @@ if(typeof selectPayMethod === 'function'){
   const _cdOrigSelect = selectPayMethod;
   selectPayMethod = function(method, extra){
     const r = _cdOrigSelect.apply(this, arguments);
-    _cdThanks = { at: Date.now(), change: (extra && Number(extra.changeGiven)) || 0 };
+    if(!_cdThanks || Date.now() - _cdThanks.at > 2000) _cdThanks = { at: Date.now(), change: (extra && Number(extra.changeGiven)) || 0 };
     _cdPublish();
     return r;
   };
