@@ -1354,19 +1354,21 @@ input,select{font-family:inherit}
       </div>
     </div>
 
-    <div class="field-wrap">
+    <div class="field-wrap" id="name-wrap" style="display:none">
       <div class="field-label" id="lbl-name">Your Name</div>
       <select class="field" id="login-select" onchange="onEmpSelect()">
         <option value="" id="opt-select">— Select your name —</option>
       </select>
     </div>
-    <div id="pin-wrap" style="display:none">
+    <div id="pin-wrap">
       <div class="field-wrap">
         <div class="field-label" id="lbl-pin">PIN</div>
-        <input class="field" id="login-pin" type="text" autocomplete="off" data-lpignore="true" data-1p-ignore style="-webkit-text-security:disc" maxlength="10"
-          autocomplete="off" onkeydown="if(event.key==='Enter')doLogin()"/>
+        <input class="field" id="login-pin" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" data-lpignore="true" data-1p-ignore
+          style="-webkit-text-security:disc;font-size:28px;letter-spacing:10px;text-align:center" maxlength="10"
+          onkeydown="if(event.key==='Enter')doLogin()"/>
       </div>
     </div>
+    <div id="login-pick" style="display:none;flex-direction:column;gap:10px;margin-bottom:12px"></div>
     <button class="btn-login" id="btn-login" onclick="doLogin()">
       <span id="btn-login-text">Start Shift →</span>
     </button>
@@ -1590,6 +1592,10 @@ input,select{font-family:inherit}
             style="--c:#475569" title="Liste des livraisons">
             <span class="i">📦</span><span class="l">Livraisons</span>
           </button>
+          <button class="sale-act" id="btn-park-sale" onclick="openParkSale()"
+            style="display:none;--c:#c2410c" title="Mettre la vente en attente (le client revient payer)">
+            <span class="i">⏸</span><span class="l">En attente</span>
+          </button>
           <button class="sale-act danger" id="btn-cancel-sale" onclick="cancelCurrentSale()"
             style="display:none;--c:#b91c1c" title="Annuler toute la vente">
             <span class="i">🗑️</span><span class="l">Annuler</span>
@@ -1597,6 +1603,7 @@ input,select{font-family:inherit}
           </div>
         </div>
         <div class="sale-card-body">
+          <div id="parked-bar" style="display:none;margin-bottom:10px"></div>
           <div id="sync-warn" class="sync-warn" style="display:none"></div>
           <div class="scan-field-wrap">
             <input class="scan-field" id="scan-input" type="text"
@@ -2138,6 +2145,24 @@ input,select{font-family:inherit}
         <div id="cc-history" style="max-height:220px;overflow-y:auto;font-size:12.5px"></div>
       </div>
 
+      <!-- ⏸ Sales on hold (12 Dec 2026) -->
+      <div class="admin-card" style="grid-column:1/-1">
+        <div class="admin-card-title">⏸ Mises en attente</div>
+        <div style="font-size:12px;color:var(--ink3);margin-bottom:10px">
+          Ventes mises de côté à la caisse (client parti chercher l'argent). En rouge : mises en attente puis annulées — à surveiller.
+        </div>
+        <div id="parked-admin"></div>
+      </div>
+
+      <!-- Fonds de caisse — gaps at opening (12 Dec 2026) -->
+      <div class="admin-card" style="grid-column:1/-1">
+        <div class="admin-card-title">🔑 Fonds de caisse — alertes</div>
+        <div style="font-size:12px;color:var(--ink3);margin-bottom:10px">
+          Ouverture comparée à la dernière clôture du même magasin. Orange Money : toujours. Espèces : seulement au changement de caissier (même jour).
+        </div>
+        <div id="fonds-alerts"><div class="dlv-dim">—</div></div>
+      </div>
+
       <!-- Cash discrepancies — admin-only, never shown to employees -->
       <div class="admin-card" style="grid-column:1/-1">
         <div class="admin-card-title">⚠️ Écarts de caisse</div>
@@ -2631,19 +2656,26 @@ input,select{font-family:inherit}
     <div id="sp-list" style="display:flex;flex-direction:column;gap:12px"></div>
   </div>
 </div>
+<div class="modal-bg" id="welcome-modal" onclick="_welcomeDone()">
+  <div class="modal" style="text-align:center;padding:40px 24px">
+    <div style="font-size:54px;line-height:1">👋</div>
+    <div id="welcome-text" style="font-size:28px;font-weight:800;margin-top:14px">Bienvenue</div>
+    <div id="welcome-store" style="font-size:14px;color:var(--ink3);margin-top:8px"></div>
+  </div>
+</div>
 <div class="modal-bg" id="shift-start-modal">
   <div class="modal">
     <div class="modal-title">🔑 Début de service</div>
     <div class="modal-sub" id="shift-start-sub">Avant de commencer :</div>
     <div style="text-align:left;margin-bottom:12px">
       <div style="font-size:12px;color:var(--ink3);margin-bottom:4px">💵 Cash dans la caisse</div>
-      <input class="pin-field" id="start-bal-cash" type="number" min="0" inputmode="numeric"
-        placeholder="0" style="font-size:20px;letter-spacing:0"/>
+      <input class="pin-field" id="start-bal-cash" type="text" inputmode="numeric" autocomplete="off"
+        placeholder="0" style="font-size:20px;letter-spacing:0;-webkit-text-security:none"/>
     </div>
     <div style="text-align:left;margin-bottom:4px">
-      <div style="font-size:12px;color:var(--ink3);margin-bottom:4px">🟠 Solde Orange Money</div>
-      <input class="pin-field" id="start-bal-orange" type="number" min="0" inputmode="numeric"
-        placeholder="0" style="font-size:20px;letter-spacing:0"
+      <div style="font-size:12px;color:var(--ink3);margin-bottom:4px">🟠 Solde Orange Money <span style="color:var(--ink4)">(virgule acceptée : 125 340,50)</span></div>
+      <input class="pin-field" id="start-bal-orange" type="text" inputmode="decimal" autocomplete="off"
+        placeholder="0" style="font-size:20px;letter-spacing:0;-webkit-text-security:none"
         onkeydown="if(event.key==='Enter')confirmShiftStartBalances()"/>
     </div>
     <div class="pin-err" id="start-bal-err"></div>
@@ -2886,6 +2918,8 @@ function showScreen(s) {
     renderCustomerRequests();
     renderHoldsList();
     renderDiscrepancyList();
+    try { loadFondsAlerts(true); } catch(e){}
+    try { renderParkedAdmin(); } catch(e){}
     renderExpensesList();
     renderDailySummary();
     updateShiftCard();
@@ -2910,50 +2944,120 @@ function switchTab(tab) {
 //  LOGIN / LOGOUT
 // ══════════════════════════════════════════
 function onEmpSelect() {
-  const v = document.getElementById("login-select").value;
-  const wrap = document.getElementById("pin-wrap");
-  const pinEl = document.getElementById("login-pin");
-  wrap.style.display = v ? "block" : "none";
-  pinEl.value = "";
+  // Only used when this till has no employee list yet (name list shown instead).
   document.getElementById("login-err").textContent = "";
-  if(v) setTimeout(()=>pinEl.focus(), 60);
 }
+// 12 Dec 2026 — sign-in by PIN only: the PIN says who it is (no name list).
+// PIN → « Bienvenue, <nom> » → (magasin for Yacine) → fonds de caisse.
 function doLogin() {
-  const sel = document.getElementById("login-select").value;
-  const pin = document.getElementById("login-pin").value;
+  const pinEl = document.getElementById("login-pin");
+  const pin = String(pinEl.value || "").trim();
   const err = document.getElementById("login-err");
-  if(!sel) { err.textContent = lang==="fr" ? "Sélectionnez votre nom." : "Please select your name."; return; }
-  if(employees.length > 0) {
-    const emp = employees.find(e=>e.name===sel);
-    if(!emp) { err.textContent = lang==="fr"?"Employé introuvable.":"Employee not found."; return; }
-    if(pin !== emp.pin) {
-      err.textContent = lang==="fr"?"PIN incorrect. Réessayez.":"Incorrect PIN. Try again.";
-      document.getElementById("login-pin").value = ""; return;
-    }
+  document.getElementById("login-pick").style.display = "none";
+  if(!employees.length) {
+    // No employee list on this till yet → old way: pick the name.
+    const sel = document.getElementById("login-select").value;
+    if(!sel) { err.textContent = lang==="fr" ? "Sélectionnez votre nom." : "Please select your name."; return; }
+    _loginAs(sel); return;
   }
+  if(!pin) { err.textContent = lang==="fr" ? "Entrez votre PIN." : "Enter your PIN."; pinEl.focus(); return; }
+  const matches = employees.filter(e => String(e.pin) === pin);
+  if(!matches.length) {
+    err.textContent = lang==="fr"?"PIN incorrect. Réessayez.":"Incorrect PIN. Try again.";
+    pinEl.value = ""; pinEl.focus();
+    try { logActivity('PIN incorrect (connexion caisse)', 'tentative refusée'); } catch(e){}
+    return;
+  }
+  if(matches.length > 1) {
+    // Two employees share this PIN → let them tap their name (and tell admin to change one).
+    err.textContent = lang==="fr" ? "Ce PIN est partagé — touchez votre nom :" : "Shared PIN — tap your name:";
+    const box = document.getElementById("login-pick");
+    box.innerHTML = matches.map((m, i) => '<button type="button" class="btn-login" data-i="' + i + '" style="padding:14px;font-size:18px">' + _nsgEsc(m.name) + '</button>').join('');
+    box.querySelectorAll('button[data-i]').forEach(b => b.onclick = () => { box.style.display = "none"; err.textContent = ""; _loginAs(matches[Number(b.dataset.i)].name); });
+    box.style.display = "flex";
+    try { logActivity('PIN en double', matches.map(m => m.name).join(', ') + ' ont le même PIN — à changer'); } catch(e){}
+    return;
+  }
+  _loginAs(matches[0].name);
+}
+function _loginAs(sel){
+  const err = document.getElementById("login-err");
   currentEmployee = sel;
   err.textContent = "";
   document.getElementById("login-pin").value = "";
   document.getElementById("topbar-emp").textContent = sel;
   sessionScans = []; sessionCount = 0;
-  // 30 Nov 2026: 1981's own account moves between stores, and a device with
-  // no store name sends sales with a blank store (no stock taken off) →
-  // ask « Vous êtes où ? » first, then continue as before.
-  if(_spNeedsAsk(sel)){ spOpen(sel); return; }
-  // Before clocking in / entering the POS: mandatory starting Cash +
-  // Orange Money balance entry (see confirmShiftStartBalances below, which
-  // finishes the rest of what used to happen right here).
-  openShiftStartModal(sel);
+  try { logActivity('Connexion caisse', sel); } catch(e){}
+  _showWelcome(sel, () => {
+    // 30 Nov 2026: 1981's own account moves between stores, and a device with
+    // no store name sends sales with a blank store (no stock taken off) →
+    // ask « Vous êtes où ? » first, then continue as before.
+    if(_spNeedsAsk(sel)){ spOpen(sel); return; }
+    openShiftStartModal(sel);
+  });
+}
+let _welcomeNext = null, _welcomeTimer = null;
+function _showWelcome(name, next){
+  _welcomeNext = next;
+  document.getElementById("welcome-text").textContent = (lang==="fr" ? "Bienvenue, " : "Welcome, ") + name;
+  document.getElementById("welcome-store").textContent = storeBranding.name || "";
+  document.getElementById("welcome-modal").classList.add("open");
+  clearTimeout(_welcomeTimer);
+  _welcomeTimer = setTimeout(_welcomeDone, 1500);
+}
+function _welcomeDone(){
+  clearTimeout(_welcomeTimer);
+  document.getElementById("welcome-modal").classList.remove("open");
+  const n = _welcomeNext; _welcomeNext = null;
+  if(n) n();
 }
 
-// Blocks entry into the POS until the employee reports what's actually in
-// the till and the Orange Money account — no cancel button, this is
-// mandatory by design (matches the reconciliation flow at clock-out).
+// ── Montants : accepte « 125 340,50 », « 125340.5 », « 125.340 », « 125 340 F » ──
+// A comma or dot followed by 1-2 digits at the end is the decimal mark;
+// followed by 3 digits it is a thousands separator. Returns NaN if unreadable.
+function parseMoney(raw, maxDec){
+  let s = String(raw == null ? '' : raw).replace(/[\s  ']/g, '').replace(/(f?cfa|xof|fr?)$/i, '');
+  if(s === '' || !/^[0-9.,]+$/.test(s) || !/[0-9]/.test(s)) return NaN;
+  const seps = (s.match(/[.,]/g) || []).length;
+  const lastSep = Math.max(s.lastIndexOf(','), s.lastIndexOf('.'));
+  let intPart = s, dec = '';
+  if(lastSep >= 0){
+    const tail = s.slice(lastSep + 1);
+    const mixed = s.indexOf(',') >= 0 && s.indexOf('.') >= 0;
+    if(mixed || (seps === 1 && tail.length !== 3)){ intPart = s.slice(0, lastSep); dec = tail; }
+  }
+  intPart = intPart.replace(/[.,]/g, '') || '0';
+  const n = Number(intPart + (dec ? '.' + dec : ''));
+  if(!isFinite(n)) return NaN;
+  const f = Math.pow(10, maxDec == null ? 2 : maxDec);
+  return Math.round(n * f) / f;
+}
+function fmtMoney(n){ return (Number(n) || 0).toLocaleString('fr-FR', { maximumFractionDigits: 2 }); }
+function _round2(n){ return Math.round((Number(n) || 0) * 100) / 100; }
+function _todayKey(){ const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
+// Last fonds de caisse on this till: { date, store, employee, cash, orange }.
+function _fondsLast(){ try { return JSON.parse(localStorage.getItem('bc_fonds_last') || 'null'); } catch(e){ return null; } }
+function _fondsSave(o){ try { localStorage.setItem('bc_fonds_last', JSON.stringify(o)); } catch(e){} }
+
+// Fonds de caisse — asked at the first opening of the day, and again each
+// time a DIFFERENT cashier signs in. The same cashier coming back the same
+// day (break, app reopened) goes straight to the till.
 let _pendingLoginEmployee = null;
 function openShiftStartModal(sel){
+  const store = storeBranding.name || '';
+  // Same cashier, shift still open on this till today → just carry on.
+  if(currentShift && currentShift.employee === sel && (currentShift.store || '') === store
+     && currentShift.clockIn && _todayKey() === (function(d){ return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); })(new Date(currentShift.clockIn))){
+    _enterPos(sel); return;
+  }
+  // Same cashier was the last one to open (or close) this till today → no new count.
+  const last = _fondsLast();
+  if(last && last.date === _todayKey() && (last.store || '') === store && last.employee === sel){
+    _startShift(sel, last.cash || 0, last.orange || 0, { reprise: true }); return;
+  }
   _pendingLoginEmployee = sel;
   document.getElementById("shift-start-sub").textContent =
-    (lang==="fr" ? "Bonjour " : "Hi ") + sel + (lang==="fr" ? " — avant de commencer :" : " — before you start:");
+    (lang==="fr" ? "Bonjour " : "Hi ") + sel + (lang==="fr" ? " — fonds de caisse avant de commencer :" : " — opening balances before you start:");
   document.getElementById("start-bal-cash").value = "";
   document.getElementById("start-bal-orange").value = "";
   document.getElementById("start-bal-err").textContent = "";
@@ -2970,15 +3074,31 @@ function confirmShiftStartBalances(){
       ? "Entrez les deux montants (0 si vide)." : "Enter both amounts (0 if empty).";
     return;
   }
-  const startingCash = Math.max(0, parseInt(cashStr,10)||0);
-  const startingOrange = Math.max(0, parseInt(orangeStr,10)||0);
+  // 12 Dec 2026: Orange Money balances have decimals (« 125 340,50 ») —
+  // parseInt used to cut them off, and the number field refused the comma.
+  const startingCash = parseMoney(cashStr, 0);
+  const startingOrange = parseMoney(orangeStr, 2);
+  if(isNaN(startingCash) || isNaN(startingOrange) || startingCash < 0 || startingOrange < 0){
+    errEl.textContent = lang==="fr"
+      ? "Montant illisible — chiffres seulement (ex : 125 340,50)." : "Unreadable amount — digits only (e.g. 125340.50).";
+    return;
+  }
   document.getElementById("shift-start-modal").classList.remove("open");
   const sel = _pendingLoginEmployee;
   _pendingLoginEmployee = null;
+  _startShift(sel, startingCash, startingOrange, {});
+}
+function _startShift(sel, startingCash, startingOrange, opts){
+  _fondsSave({ date: _todayKey(), store: storeBranding.name || '', employee: sel, cash: startingCash, orange: startingOrange });
   // Clock in this employee, now carrying the starting balances
-  shiftClockIn(sel, startingCash, startingOrange);
+  shiftClockIn(sel, startingCash, startingOrange, opts || {});
+  if(opts && opts.reprise) showToast((lang==="fr" ? "Bon retour, " : "Welcome back, ") + sel + " ✓");
+  _enterPos(sel);
+}
+function _enterPos(sel){
+  updateShiftCard();
   // Auto-start first sale
-  startNewSale();
+  if(!currentTxn) startNewSale();
   showScreen("pos");
   setTimeout(() => { try { pnAfterLogin(sel); } catch(e){} }, 400);
   applyTranslations();
@@ -3003,7 +3123,8 @@ function finishLogout() {
   currentEmployee = null;
   sessionScans = []; sessionCount = 0;
   document.getElementById("login-select").value = "";
-  document.getElementById("pin-wrap").style.display = "none";
+  document.getElementById("login-pin").value = "";
+  document.getElementById("login-pick").style.display = "none";
   document.getElementById("recent-list").innerHTML = '<div class="recent-empty" id="lbl-no-scans">'+t("noScans")+'</div>';
   showScreen("login");
 }
@@ -3366,6 +3487,13 @@ function cancelCurrentSale(){
   if(!confirm(lang==='fr'
     ? 'Annuler toute la vente en cours (' + currentTxn.items.length + ' article(s)) ? Cette action ne peut pas être annulée.'
     : 'Cancel the entire current sale (' + currentTxn.items.length + ' item(s))? This cannot be undone.')) return;
+  // ⏸ A resumed sale with a deposit: the deposit goes back to the customer.
+  const _pp = currentTxn.prepaid;
+  if(_pp && Number(_pp.amount) > 0){
+    if(!confirm('Le client avait payé ' + formatCFA(_pp.amount) + ' (' + (PAY_LABELS[_pp.method] || _pp.method) + ').\nRendez-lui cet argent maintenant, puis touchez OK.')) return;
+    try { _prepayAdd({ ts: new Date().toISOString(), by: currentEmployee || '', method: _pp.method, amount: -Number(_pp.amount), txnId: currentTxn.id, kind: 'remboursement' }); } catch(e){}
+    try { logActivity('Vente reprise puis annulée', currentTxn.id + ' · acompte rendu ' + formatCFA(_pp.amount)); } catch(e){}
+  }
   currentTxn.items.forEach(item => { markScanLogVoided(item.scanId); pushVoidScanToSheet(item); });
   currentTxn = null;
   updateSaleUI();
@@ -7221,6 +7349,7 @@ function addEmployee(){
   if(!name){err.textContent="Enter a name.";return;}
   if(!pin||!/^\d{4}$/.test(pin)){err.textContent="PIN must be exactly 4 digits.";return;}
   if(employees.find(e=>e.name.toLowerCase()===name.toLowerCase())){err.textContent="Name already exists.";return;}
+  if(employees.find(e=>String(e.pin)===pin)){err.textContent="Ce PIN est déjà utilisé — le PIN sert à reconnaître la personne, choisissez-en un autre.";return;}
   employees.push({name,pin}); saveState();
   empSheetQueue({ add: [{ name, pin }] });
   document.getElementById("emp-name").value="";
@@ -7287,6 +7416,10 @@ function populateLoginSelect(){
   const current=sel.value;
   sel.innerHTML=`<option value="">${t("optSelect")}</option>`+
     employees.map(e=>`<option value="${e.name}"${e.name===current?" selected":""}>${e.name}</option>`).join("");
+  // PIN-only sign-in once the till has its employee list; name list only as a fallback.
+  const nw = document.getElementById("name-wrap"), pw = document.getElementById("pin-wrap");
+  if(nw) nw.style.display = employees.length ? "none" : "block";
+  if(pw) pw.style.display = employees.length ? "block" : "none";
 }
 
 // ══════════════════════════════════════════
@@ -7687,13 +7820,14 @@ function renderSalesDash(){
 const ADMIN_TABS = [['today', "Aujourd'hui"], ['ventes', 'Ventes'], ['caisse', 'Caisse'], ['prix', 'Prix & stock'], ['reglages', 'Réglages'], ['journal', 'Journal']];
 const ADMIN_CARD_TAB = [
   [/Tableau de bord des ventes/, 'today', 0.5, 'wide'],
+  [/Fonds de caisse — alertes/, 'today', 0.5, 'wide'],
   [/Clôture du jour|Close the Day/, 'today', 1, 'compact'],
   [/^📊/, 'today', 2, 'compact stats'],
   [/Demandes clients/, 'today', 3, 'wide'],
   [/Service en cours/, 'today', 4, 'compact'],
   [/Transferts en transit/, 'today', 5, 'compact'],
   [/Historique des ventes/, 'ventes', 1], [/Ventes interrompues/, 'ventes', 2], [/Calendrier des ventes/, 'ventes', 3],
-  [/Résumé quotidien/, 'ventes', 4], [/Mensualités/, 'ventes', 5], [/Réservations/, 'ventes', 6], [/Top 25/, 'ventes', 7],
+  [/Résumé quotidien/, 'ventes', 4], [/Mises en attente/, 'ventes', 2.5], [/Mensualités/, 'ventes', 5], [/Réservations/, 'ventes', 6], [/Top 25/, 'ventes', 7],
   [/Base Clients/, 'ventes', 8], [/sans code-barres/, 'ventes', 9], [/Restaurer les ventes/, 'ventes', 10, 'collapsible'],
   [/Contrôle de caisse du soir/, 'caisse', 1], [/Caisse de secours/, 'caisse', 1.5], [/Ventes de Maman/, 'caisse', 1.2, 'wide'], [/Écarts de caisse/, 'caisse', 2], [/Sorties de caisse/, 'caisse', 3],
   [/Liste des prix/, 'prix', 1], [/Nouveaux produits scannés/, 'prix', 1.1], [/Créer un code-barres/, 'prix', 1.12], [/Prix par lot/, 'prix', 1.13], [/Promos &(amp;)? déstockage|Promos & déstockage/, 'prix', 1.115], [/Codes maison/, 'prix', 1.15], [/Imprimer des étiquettes/, 'prix', 1.2], [/Photos produits/, 'prix', 1.5], [/Catalogue/, 'prix', 2], [/Péremptions/, 'prix', 3], [/Pertes/, 'prix', 4], [/Mouvements de stock/, 'prix', 4.5],
@@ -8897,7 +9031,8 @@ async function runFullResync(){
 // ══════════════════════════════════════════
 //  SHIFT TRACKING
 // ══════════════════════════════════════════
-function shiftClockIn(employee, startingCash, startingOrange){
+function shiftClockIn(employee, startingCash, startingOrange, opts){
+  opts = opts || {};
   const now = new Date();
   currentShift = {
     employee,
@@ -8910,23 +9045,19 @@ function shiftClockIn(employee, startingCash, startingOrange){
   };
   try { localStorage.setItem('current_shift', JSON.stringify(currentShift)); } catch(e){}
   updateShiftCard();
-  // Push clock-in to Sheet after a 3-second delay so login flow always
-  // completes first — network issues can never block the employee from using the app
-  setTimeout(() => {
-    try {
-      if(syncUrl && writeKey){
-        fetch(syncUrl, {
-          method:'POST',
-          headers:{'Content-Type':'text/plain;charset=utf-8'},
-          body: JSON.stringify({
-            key: writeKey, action: 'logShift', shiftAction: 'open',
-            employee, store: currentShift.store, clockIn: currentShift.clockIn,
-            startingCash: currentShift.startingCash, startingOrange: currentShift.startingOrange
-          })
-        }).catch(()=>{});
-      }
-    } catch(e){}
-  }, 3000);
+  // 12 Dec 2026: the opening (fonds de caisse) goes through the same retry
+  // queue as sales, so a power cut / no network never loses it. The Sheet
+  // writes it to « Fonds de caisse » and compares it with the last close.
+  try {
+    _scanPushQueue.push({
+      key: writeKey, action: 'logShift', shiftAction: 'open',
+      employee, store: currentShift.store, clockIn: currentShift.clockIn,
+      startingCash: currentShift.startingCash, startingOrange: currentShift.startingOrange,
+      fondsReprise: !!opts.reprise, openId: 'F' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+    });
+    saveScanQueue();
+    setTimeout(() => { try { flushScanQueue(); } catch(e){} }, 3000);
+  } catch(e){}
 }
 
 function loadCurrentShift(){
@@ -8998,7 +9129,17 @@ function _shiftMethodExpected(method){
       const sp = t.splitPayments.find(p=>p.method===method);
       if(sp) inflow += (sp.amount||0);
     }
+    // ⏸ Deposit (acompte) taken while the sale was on hold: already counted
+    // below, in the shift that actually received it.
+    if(t.prepaid && t.prepaid.method === method) inflow -= (Number(t.prepaid.amount) || 0);
   });
+  try {
+    _prepayLedger().forEach(e => {
+      if(e.by !== currentShift.employee || e.method !== method) return;
+      if(new Date(e.ts) < clockIn) return;
+      inflow += (Number(e.amount) || 0);   // refunds are negative
+    });
+  } catch(e){}
   let outflow = 0;
   allReturns.forEach(r=>{
     if(!r.ts) return; // returns logged before this feature existed can't be time-scoped
@@ -9077,21 +9218,26 @@ async function confirmShiftClose(){
       '⚠ Entrez le cash et le solde Orange Money comptés avant de clôturer.';
     return;
   }
-  const endingCash = Math.max(0, parseInt(cashStr,10)||0);
-  const endingOrange = Math.max(0, parseInt(orangeStr,10)||0);
+  const endingCash = parseMoney(cashStr, 0);
+  const endingOrange = parseMoney(orangeStr, 2);
+  if(isNaN(endingCash) || isNaN(endingOrange) || endingCash < 0 || endingOrange < 0){
+    document.getElementById('sh-discrepancy-warning').style.color = 'var(--red)';
+    document.getElementById('sh-discrepancy-warning').textContent = '⚠ Montant illisible — chiffres seulement (ex : 125 340,50).';
+    return;
+  }
   const cashExp = _shiftMethodExpected('cash');
   const orangeExp = _shiftMethodExpected('orange');
-  const cashDiscrepancy = endingCash - cashExp.expected;
-  const orangeDiscrepancy = endingOrange - orangeExp.expected;
+  const cashDiscrepancy = _round2(endingCash - cashExp.expected);
+  const orangeDiscrepancy = _round2(endingOrange - orangeExp.expected);
 
   const stats = getShiftStats();
   document.getElementById('shift-modal').classList.remove('open');
   // Push close to Sheet
-  if(syncUrl && writeKey && currentShift){
-    fetch(syncUrl, {
-      method:'POST',
-      headers:{'Content-Type':'text/plain;charset=utf-8'},
-      body: JSON.stringify({
+  // 12 Dec 2026: through the retry queue (was a one-shot fetch) so the close
+  // always reaches the Sheet before the next opening is compared with it.
+  if(currentShift){
+    _fondsSave({ date: _todayKey(), store: currentShift.store || '', employee: currentShift.employee, cash: endingCash, orange: endingOrange });
+    _scanPushQueue.push({
         key: writeKey, action: 'logShift', shiftAction: 'close',
         employee: currentShift.employee,
         store: currentShift.store,
@@ -9110,8 +9256,8 @@ async function confirmShiftClose(){
         endingCash, expectedCash: cashExp.expected, cashDiscrepancy,
         startingOrange: currentShift.startingOrange||0,
         endingOrange, expectedOrange: orangeExp.expected, orangeDiscrepancy,
-      })
-    }).catch(()=>{});
+    });
+    try { saveScanQueue(); setTimeout(() => { try { flushScanQueue(); } catch(e){} }, 1500); } catch(e){}
   }
   // Record locally for the admin — never shown to the employee closing the
   // shift. Kept separate from the toast/UI below on purpose.
@@ -9355,6 +9501,8 @@ function saveCashCheck(){
   if(dateStr === fmtDate(new Date())){
     const pend = dlvPendingForCheck(dateStr);
     if(pend.length){ showToast('🚚 Confirmez d\'abord les ' + pend.length + ' livraison(s) en cours (✓ Livrée, 🌅 Demain ou ❌ Annulée).', 6000); try { if(!_endShift) openDeliveryList(); } catch(e){} return false; }
+    const pk = _parkedList();
+    if(pk.length){ showToast('⏸ ' + pk.length + ' vente(s) en attente : reprenez-les ou annulez-les avant la caisse du soir.', 6000); try { openParkedList(); } catch(e){} return false; }
   }
   const day = _ccDayData(dateStr);
   const cash = _ccReadCash();
@@ -11273,6 +11421,45 @@ setTimeout(() => { try { updateTfBadge(); refreshTransfers(); } catch(e){} }, 35
 //  Populated by confirmShiftClose() above. Never rendered anywhere an
 //  employee can see (only inside the PIN-gated Admin screen).
 // ══════════════════════════════════════════
+async function loadFondsAlerts(toast){
+  const el = document.getElementById('fonds-alerts');
+  if(!el) return;
+  if(!syncUrl || !writeKey){ el.innerHTML = '<div class="dlv-dim">Lien du Sheet (Sales Sync) manquant sur cette caisse.</div>'; return; }
+  el.innerHTML = '<div class="dlv-dim">⏳ …</div>';
+  let d = null;
+  try { d = await (await fetch(syncUrl + '?action=getFondsAlerts&key=' + encodeURIComponent(writeKey), { cache: 'no-store' })).json(); } catch(e){}
+  if(!d || !d.ok){
+    el.innerHTML = '<div class="dlv-dim">' + (d && d.error ? 'Le Sheet répond : ' + _nsgEsc(d.error) + ' — collez « LATEST - POS RECEIVER » et faites Nouvelle version.' : 'Pas de connexion — réessayez plus tard.') + '</div>';
+    return;
+  }
+  const a = d.alerts || [];
+  if(!a.length){ el.innerHTML = '<div style="color:var(--ink3);font-size:12px">✅ Aucun écart à l’ouverture.</div>'; return; }
+  const E = _nsgEsc, sg = n => (Number(n) > 0 ? '+' : '') + fmtMoney(n);
+  el.innerHTML = a.map(x => {
+    const lines = [];
+    if(x.gapOrange !== '' && Number(x.gapOrange) !== 0)
+      lines.push('🟠 Orange — ouvert à ' + fmtMoney(x.orange) + ' / dernière clôture ' + fmtMoney(x.expOrange) + ' <strong style="color:var(--red)">(' + sg(x.gapOrange) + ')</strong>');
+    if(x.gapCash !== '' && Number(x.gapCash) !== 0)
+      lines.push('💵 Espèces — ouvert à ' + fmtMoney(x.cash) + ' / laissé ' + fmtMoney(x.expCash) + ' <strong style="color:var(--red)">(' + sg(x.gapCash) + ')</strong>');
+    return '<div style="padding:8px 0;border-bottom:1px solid var(--line);font-size:12.5px;display:flex;gap:10px;align-items:flex-start">' +
+      '<div style="flex:1"><div style="font-weight:700">' + E(x.employee || '—') + ' <span style="font-weight:400;color:var(--ink3)">· ' + E(x.store || '') + ' · ' + E(x.date) + ' ' + E(x.time) + ' · ' + E(x.type || '') + '</span></div>' +
+      '<div style="margin-top:3px">' + lines.join('<br/>') + '</div>' +
+      '<div class="dlv-dim" style="margin-top:2px">Clôture précédente : ' + E(x.lastClose || '?') + (x.lastBy ? ' — ' + E(x.lastBy) : '') + '</div></div>' +
+      '<button class="btn-sm" data-row="' + Number(x.row) + '">✔ Vu</button></div>';
+  }).join('');
+  el.querySelectorAll('button[data-row]').forEach(b => b.onclick = () => markFondsSeen(Number(b.dataset.row), b));
+  if(toast) showToast('⚠️ ' + a.length + ' écart(s) au fonds de caisse — voir « Aujourd’hui ».', 4000);
+}
+async function markFondsSeen(row, btn){
+  if(btn) btn.disabled = true;
+  try {
+    const d = await (await fetch(syncUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ key: writeKey, action: 'markFondsSeen', row, by: currentEmployee || 'Admin' }) })).json();
+    if(!d || !d.ok){ showToast('❌ ' + ((d && d.error) || 'Réponse inattendue')); if(btn) btn.disabled = false; return; }
+    loadFondsAlerts(false);
+  } catch(e){ showToast('❌ Pas de connexion.'); if(btn) btn.disabled = false; }
+}
+
 function renderDiscrepancyList(){
   const el = document.getElementById('discrepancy-list');
   if(!el) return;
@@ -11293,9 +11480,9 @@ function renderDiscrepancyList(){
         ' <strong style="color:var(--red)">(' + (r.cashDiscrepancy>0?'+':'') + r.cashDiscrepancy.toLocaleString('fr-FR') + ')</strong>');
     }
     if((r.orangeDiscrepancy||0) !== 0){
-      lines.push('🟠 Orange — compté ' + (r.endingOrange||0).toLocaleString('fr-FR') +
-        ' / attendu ' + (r.expectedOrange||0).toLocaleString('fr-FR') +
-        ' <strong style="color:var(--red)">(' + (r.orangeDiscrepancy>0?'+':'') + r.orangeDiscrepancy.toLocaleString('fr-FR') + ')</strong>');
+      lines.push('🟠 Orange — compté ' + fmtMoney(r.endingOrange) +
+        ' / attendu ' + fmtMoney(r.expectedOrange) +
+        ' <strong style="color:var(--red)">(' + (r.orangeDiscrepancy>0?'+':'') + fmtMoney(r.orangeDiscrepancy) + ')</strong>');
     }
     return `<div style="padding:8px 0;border-bottom:1px solid var(--line);font-size:12.5px">
       <div style="font-weight:700">${r.employee||'—'} <span style="font-weight:400;color:var(--ink3)">· ${r.store||''} · ${when}</span></div>
@@ -11604,6 +11791,7 @@ let _selectedOrphanScanIds = new Set();
 function getOrphanGroups(){
   const closedIds = new Set(allTransactions.map(t=>t.id));
   _dlvTxnIds().forEach(id => closedIds.add(id));   // pending/finished deliveries own their scans
+  try { _parkedList().forEach(p => closedIds.add(p.id)); } catch(e){}   // ⏸ sales on hold own their scans
   const activeId = currentTxn ? currentTxn.id : null;
   const groups = {};
   const order = [];
@@ -12762,7 +12950,8 @@ function renderEndShift(){
   if(_endShift.step === 1){
     _esMoveCard(null);
     const pend = dlvPendingForCheck(today);
-    let h = promoEndedNotice() + '<div class="modal-title">🌙 Fin de service — 1/2 · Livraisons</div><div class="modal-sub">' + _dlvEsc(currentEmployee || '') + ' — pour chaque livraison en cours : ✓ Livrée, 🌅 Demain ou ❌ Annulée.</div>';
+    const parked = _parkedList();
+    let h = promoEndedNotice() + _parkEndShiftHtml(parked) + '<div class="modal-title">🌙 Fin de service — 1/2 · Livraisons</div><div class="modal-sub">' + _dlvEsc(currentEmployee || '') + ' — pour chaque livraison en cours : ✓ Livrée, 🌅 Demain ou ❌ Annulée.</div>';
     h += pend.length ? pend.map(d => {
       const u = _dlvEsc(d.uid);
       return '<div class="dlv-card"><div class="dlv-card-top"><b>' + _dlvEsc(d.name) + '</b> <span class="dlv-id">' + _dlvEsc(d.dlvId) + '</span></div>' +
@@ -12775,7 +12964,8 @@ function renderEndShift(){
     const carried = allDeliveries.filter(d => _dlvTab2(d) === 'todo' && d.carryDate === today).length;
     if(carried) h += '<div class="dlv-dim" style="margin-top:6px">🌅 ' + carried + ' livraison(s) pour demain : elles restent comptées sur leur jour de saisie.</div>';
     h += '<div class="modal-btns" style="margin-top:12px"><button class="btn-cancel" onclick="closeEndShift()">Retour à la caisse</button>' +
-      '<button class="btn-primary" ' + (pend.length ? 'disabled style="opacity:.5"' : '') + ' onclick="_endShift.step=2;renderEndShift()">Continuer → Caisse du soir</button></div>';
+      '<button class="btn-primary" ' + (pend.length || parked.length ? 'disabled style="opacity:.5"' : '') + ' onclick="_endShift.step=2;renderEndShift()">Continuer → Caisse du soir</button></div>' +
+      (parked.length ? '<div style="text-align:center;margin-top:8px"><a href="#" onclick="endShiftSkip();return false" style="font-size:12.5px;color:var(--ink3)">Je passe la caisse à un collègue : il reprendra les ventes en attente</a></div>' : '');
     box.innerHTML = h;
   } else {
     box.innerHTML = '<div class="modal-title">🌙 Fin de service — 2/2 · Caisse du soir</div><div class="modal-sub">Comptez les billets, cochez chaque paiement Orange / Wave / virement reçu.</div>' +
@@ -14324,10 +14514,21 @@ const PAY_LABELS = {
 };
 let _pendingPayClose = false;
 
+function _payDue(){
+  if(!currentTxn) return 0;
+  return getSaleTotal(currentTxn) - ((currentTxn.prepaid && Number(currentTxn.prepaid.amount)) || 0);
+}
 function openPayMethodModal(){
   if(!currentTxn || currentTxn.items.length === 0) return;
   const sub = document.getElementById('pay-method-sub');
-  sub.textContent = 'Total : ' + formatCFA(getSaleTotal(currentTxn));
+  const _pp = currentTxn.prepaid;
+  if(_pp && _payDue() < 0){ showToast('⚠ L\'acompte (' + formatCFA(_pp.amount) + ') dépasse le total — retirez la remise ou annulez la vente.', 6000); return; }
+  sub.textContent = 'Total : ' + formatCFA(getSaleTotal(currentTxn)) +
+    (_pp ? '  —  déjà payé ' + formatCFA(_pp.amount) + ' (' + (PAY_LABELS[_pp.method] || _pp.method) + ')  —  RESTE À PAYER : ' + formatCFA(_payDue()) : '');
+  // A sale with a deposit can't become a Mensualité (the plan would ignore the deposit).
+  document.querySelectorAll('#pay-method-grid .pay-method-btn').forEach(b => {
+    if(/openMonthlySetup/.test(b.getAttribute('onclick') || '')) b.style.display = _pp ? 'none' : '';
+  });
   // Clear selection highlights
   document.querySelectorAll('.pay-method-btn').forEach(b=>b.classList.remove('selected'));
   // Always reopen on the method grid, not mid-split/mid-setup from a previous sale
@@ -14345,12 +14546,25 @@ function selectPayMethod(method, extra){
   _pendingPayClose = false;
   // Close the sale via the original function, then show receipt with method
   const txn = currentTxn;
+  const _pp = txn && txn.prepaid;
   _origCloseSale();
   if(allTransactions.length > 0){
     const last = allTransactions[allTransactions.length-1];
     last.payMethod = method;
     last.payMethodLabel = PAY_LABELS[method] || method;
     if(extra) Object.assign(last, extra); // e.g. cashReceived / changeGiven from the cash checkpoint
+    // ⏸ Sale that waited with a deposit: deposit + the rest = the payment.
+    if(_pp && Number(_pp.amount) > 0){
+      last.prepaid = _pp;
+      if(txn.parkedBy) last.parkedBy = txn.parkedBy;
+      if(_pp.method !== method){
+        last.payMethod = 'split';
+        last.splitPayments = [{ method: _pp.method, amount: Number(_pp.amount) }, { method, amount: (last.total || 0) - Number(_pp.amount) }].filter(p => p.amount > 0);
+        last.payMethodLabel = '🔀 Partagé — ' + last.splitPayments.map(p => `${PAY_LABELS[p.method]||p.method} ${formatCFA(p.amount)}`).join(' + ') + ' (acompte ' + (PAY_LABELS[_pp.method] || _pp.method) + ')';
+      } else {
+        last.payMethodLabel += ' (dont acompte ' + formatCFA(_pp.amount) + ')';
+      }
+    }
     saveState();
     pushTxnToSheet(last);
     showReceipt(last, null);
@@ -14360,7 +14574,7 @@ function selectPayMethod(method, extra){
 // ── Cash checkpoint: employee enters the cash received, app shows the change ──
 function openCashChange(){
   if(!currentTxn || currentTxn.items.length === 0) return;
-  const total = getSaleTotal(currentTxn);
+  const total = _payDue();
   document.getElementById('pay-method-grid').style.display = 'none';
   document.getElementById('pay-method-cancel-btn').style.display = 'none';
   document.getElementById('cash-total').textContent = formatCFA(total);
@@ -14395,7 +14609,7 @@ function setCashReceived(v){
 }
 
 function updateCashChange(){
-  const total = getSaleTotal(currentTxn);
+  const total = _payDue();
   const rec = parseInt(document.getElementById('cash-received').value) || 0;
   const el = document.getElementById('cash-change');
   const btn = document.getElementById('cash-confirm');
@@ -14411,12 +14625,12 @@ function updateCashChange(){
 }
 
 function confirmCashExact(){
-  const total = getSaleTotal(currentTxn);
+  const total = _payDue();
   _finishCashPayment(total, total);
 }
 
 function confirmCashPayment(){
-  const total = getSaleTotal(currentTxn);
+  const total = _payDue();
   const rec = parseInt(document.getElementById('cash-received').value) || 0;
   if(rec < total){
     document.getElementById('cash-err').textContent = 'Le montant reçu est inférieur au total.';
@@ -14446,6 +14660,11 @@ function openSplitPayment(){
       <span style="font-size:11px;color:var(--ink4);flex-shrink:0">CFA</span>
     </div>`).join('');
   document.getElementById('split-pay-panel').style.display = 'block';
+  const _pp = currentTxn.prepaid;
+  if(_pp && Number(_pp.amount) > 0){
+    const inp = document.querySelector('.split-pay-input[data-method="' + _pp.method + '"]');
+    if(inp){ inp.value = _pp.amount; inp.readOnly = true; inp.style.background = '#fff4de'; inp.title = 'Acompte déjà payé'; }
+  }
   updateSplitRemaining();
 }
 
@@ -14478,6 +14697,11 @@ function confirmSplitPayment(){
     showToast('Le total des montants doit correspondre exactement au total de la vente.');
     return;
   }
+  const _ppS = currentTxn.prepaid, _pbS = currentTxn.parkedBy;
+  if(_ppS){
+    const spp = splitPayments.find(p => p.method === _ppS.method);
+    if(!spp || spp.amount < Number(_ppS.amount)){ showToast('⚠ L\'acompte ' + (PAY_LABELS[_ppS.method] || _ppS.method) + ' de ' + formatCFA(_ppS.amount) + ' doit rester dans le paiement.'); return; }
+  }
   document.getElementById('pay-method-modal').classList.remove('open');
   document.getElementById('split-pay-panel').style.display = 'none';
   document.getElementById('pay-method-grid').style.display = 'grid';
@@ -14490,6 +14714,7 @@ function confirmSplitPayment(){
     last.splitPayments = splitPayments;
     last.payMethodLabel = '🔀 Partagé — ' +
       splitPayments.map(p => `${PAY_LABELS[p.method]||p.method} ${formatCFA(p.amount)}`).join(' + ');
+    if(_ppS){ last.prepaid = _ppS; if(_pbS) last.parkedBy = _pbS; last.payMethodLabel += ' (acompte ' + (PAY_LABELS[_ppS.method] || _ppS.method) + ')'; }
     saveState();
     pushTxnToSheet(last);
     showReceipt(last, null);
@@ -15651,6 +15876,190 @@ function confirmReturn(){
 // sale without a real payment method actually being picked.
 
 // ══════════════════════════════════════════
+//  ⏸ VENTES EN ATTENTE (12 Dec 2026) — the customer has a payment problem
+//  and goes to get cash: the cart is set aside on this till (with a note and,
+//  if any, the part already paid — acompte), the next customer is served,
+//  and the cart comes back with ▶ Reprendre. Items were taken off stock when
+//  scanned, so they stay out while the sale waits; ✕ Annuler puts them back
+//  (same voidScan as 🗑 Annuler) and asks to give the deposit back.
+//  Kept on the device (bc_parked) — survives a power cut. Must be cleared
+//  before the caisse du soir; a cashier handing over can leave them for the
+//  next one (the one who finishes gets the sale, « mis en attente par » kept).
+//  Deposits go in bc_prepay_ledger so each shift's expected cash / Orange
+//  counts the money in the shift that actually received it.
+// ══════════════════════════════════════════
+function _parkedList(){ try { return JSON.parse(localStorage.getItem('bc_parked') || '[]'); } catch(e){ return []; } }
+function _parkedSave(l){ try { localStorage.setItem('bc_parked', JSON.stringify(l)); } catch(e){} }
+function _prepayLedger(){ try { return JSON.parse(localStorage.getItem('bc_prepay_ledger') || '[]'); } catch(e){ return []; } }
+function _prepayAdd(e){ const l = _prepayLedger(); l.push(e); try { localStorage.setItem('bc_prepay_ledger', JSON.stringify(l.slice(-300))); } catch(x){} }
+function _parkHist(){ try { return JSON.parse(localStorage.getItem('bc_parked_hist') || '[]'); } catch(e){ return []; } }
+function _parkHistAdd(e){ const l = _parkHist(); l.push(e); try { localStorage.setItem('bc_parked_hist', JSON.stringify(l.slice(-150))); } catch(x){} }
+const _pkE = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function _pkTime(iso){ try { const d = new Date(iso); return d.toLocaleDateString('fr-FR', { day:'2-digit', month:'2-digit' }) + ' ' + d.toLocaleTimeString('fr-FR', { hour:'2-digit', minute:'2-digit' }); } catch(e){ return ''; } }
+function _pkModal(id){
+  let m = document.getElementById(id);
+  if(!m){ m = document.createElement('div'); m.className = 'modal-bg'; m.id = id; m.style.zIndex = 150;
+    m.innerHTML = '<div class="modal" style="max-width:520px;width:94vw;max-height:92vh;overflow:auto"></div>'; document.body.appendChild(m); }
+  return m;
+}
+let _pkMethod = '';
+function openParkSale(){
+  if(!currentTxn || !currentTxn.items.length) return;
+  if(currentTxn.prepaid){ showToast('Cette vente a déjà un acompte : terminez-la ou annulez-la.', 5000); return; }
+  _pkMethod = '';
+  const m = _pkModal('park-modal'), total = getSaleTotal(currentTxn);
+  m.firstChild.innerHTML =
+    '<div class="modal-title">⏸ Mettre en attente</div>' +
+    '<div class="modal-sub">' + currentTxn.items.length + ' article(s) · <b>' + formatCFA(total) + '</b> — la vente est gardée ici, vous servez le client suivant.</div>' +
+    '<div style="text-align:left;margin:12px 0 6px;font-size:12px;color:var(--ink3)">Qui est le client ? (nom, téléphone ou description — facultatif)</div>' +
+    '<input id="pk-note" class="dlv-field" maxlength="80" placeholder="ex : Awa 70 12 34 56 · dame robe bleue" style="width:100%;font-size:16px"/>' +
+    '<div style="text-align:left;margin:14px 0 6px;font-size:12px;color:var(--ink3)">Le client a déjà payé une partie ?</div>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap" id="pk-methods">' +
+      [['', 'Non'], ['orange', '🟠 Orange'], ['cash', '💵 Cash'], ['wave', '🌊 Wave']].map(([k, l]) =>
+        '<button type="button" class="btn-sm" data-m="' + k + '" style="flex:1;padding:12px;font-size:15px;' + (k === '' ? 'background:#c2410c;color:#fff;border:2px solid #c2410c' : 'background:#fff;color:#334155;border:2px solid #e5e7eb') + '">' + l + '</button>').join('') +
+    '</div>' +
+    '<div id="pk-amt-wrap" style="display:none;margin-top:10px;text-align:left"><div style="font-size:12px;color:var(--ink3);margin-bottom:4px">Montant déjà payé (CFA)</div>' +
+      '<input id="pk-amt" class="pin-field" type="text" inputmode="numeric" autocomplete="off" placeholder="0" style="font-size:20px;letter-spacing:0;-webkit-text-security:none"/></div>' +
+    '<div class="pin-err" id="pk-err"></div>' +
+    '<div class="modal-btns"><button class="btn-cancel" onclick="document.getElementById(\'park-modal\').classList.remove(\'open\')">Retour</button>' +
+    '<button class="btn-primary" style="background:#c2410c" onclick="confirmParkSale()">⏸ Mettre en attente</button></div>';
+  m.querySelectorAll('#pk-methods button').forEach(b => b.onclick = () => {
+    _pkMethod = b.dataset.m;
+    m.querySelectorAll('#pk-methods button').forEach(x => { const on = x === b; x.className = 'btn-sm'; x.style.background = on ? '#c2410c' : '#fff'; x.style.color = on ? '#fff' : '#334155'; x.style.border = on ? '2px solid #c2410c' : '2px solid #e5e7eb'; });
+    document.getElementById('pk-amt-wrap').style.display = _pkMethod ? 'block' : 'none';
+    if(_pkMethod) setTimeout(() => document.getElementById('pk-amt').focus(), 60);
+  });
+  m.classList.add('open');
+  setTimeout(() => document.getElementById('pk-note').focus(), 80);
+}
+function confirmParkSale(){
+  if(!currentTxn || !currentTxn.items.length) return;
+  const err = document.getElementById('pk-err');
+  const total = getSaleTotal(currentTxn);
+  const note = document.getElementById('pk-note').value.trim();
+  let prepaid = null;
+  if(_pkMethod){
+    const amt = parseMoney(document.getElementById('pk-amt').value, 0);
+    if(isNaN(amt) || amt <= 0){ err.textContent = 'Entrez le montant déjà payé (ou choisissez « Non »).'; return; }
+    if(amt >= total){ err.textContent = 'Le montant payé couvre tout : encaissez la vente normalement.'; return; }
+    prepaid = { method: _pkMethod, amount: amt, by: currentEmployee || '', ts: new Date().toISOString() };
+  }
+  const now = new Date().toISOString();
+  const txn = JSON.parse(JSON.stringify(currentTxn));
+  const entry = { id: txn.id, txn, note, parkedBy: currentEmployee || '', parkedAt: now, store: storeBranding.name || '', total, n: txn.items.length, prepaid };
+  const l = _parkedList(); l.push(entry); _parkedSave(l);
+  if(prepaid) _prepayAdd({ ts: now, by: prepaid.by, method: prepaid.method, amount: prepaid.amount, txnId: txn.id, kind: 'acompte' });
+  try { logActivity('Vente mise en attente', txn.id + ' · ' + txn.items.length + ' article(s) · ' + formatCFA(total) + (note ? ' · ' + note : '') + (prepaid ? ' · acompte ' + formatCFA(prepaid.amount) + ' ' + (PAY_LABELS[prepaid.method] || prepaid.method) : '')); } catch(e){}
+  document.getElementById('park-modal').classList.remove('open');
+  currentTxn = null;
+  saveState();
+  startNewSale();
+  renderParkedBar();
+  showToast('⏸ Vente ' + txn.id + ' en attente' + (note ? ' (' + note + ')' : '') + ' — client suivant.', 4000);
+}
+function renderParkedBar(){
+  const el = document.getElementById('parked-bar'); if(!el) return;
+  const l = _parkedList();
+  if(!l.length){ el.style.display = 'none'; el.innerHTML = ''; return; }
+  el.style.display = 'block';
+  el.innerHTML = '<button type="button" onclick="openParkedList()" style="width:100%;padding:12px;border-radius:12px;border:2px solid #fb923c;background:#fff7ed;color:#9a3412;font-size:15px;font-weight:800;cursor:pointer">⏸ ' +
+    l.length + ' vente' + (l.length > 1 ? 's' : '') + ' en attente — ' + l.map(p => _pkE(p.note || p.id)).slice(0, 3).join(' · ') + (l.length > 3 ? '…' : '') + '  ▶</button>';
+}
+function _parkedCard(p, inEndShift){
+  const pp = p.prepaid;
+  return '<div class="dlv-card" style="border-left:4px solid #fb923c"><div class="dlv-card-top"><b>' + _pkE(p.note || 'Client sans nom') + '</b> <span class="dlv-id">' + _pkE(p.id) + '</span></div>' +
+    '<div class="dlv-meta">' + _pkTime(p.parkedAt) + ' · par ' + _pkE(p.parkedBy || '?') + ' · ' + p.n + ' article(s) · <b>' + formatCFA(p.total) + '</b>' +
+    (pp ? ' · <span style="color:#15803d;font-weight:700">déjà payé ' + formatCFA(pp.amount) + ' ' + _pkE(PAY_LABELS[pp.method] || pp.method) + ' → reste ' + formatCFA(p.total - pp.amount) + '</span>' : '') + '</div>' +
+    '<div class="dlv-dim" style="font-size:12px;margin:4px 0">' + _pkE(p.txn.items.map(i => i.name + ((i.qty || 1) > 1 ? ' ×' + i.qty : '')).join(' · ')) + '</div>' +
+    '<div class="dlv-actions"><button class="btn-sm btn-green" style="padding:10px 16px;font-size:15px" onclick="resumeParked(\'' + _pkE(p.id) + '\')">▶ Reprendre</button>' +
+    '<button class="btn-sm btn-outline" style="color:#b03a2e;border-color:#e8b4ac" onclick="cancelParked(\'' + _pkE(p.id) + '\')">✕ Annuler (client pas revenu)</button></div></div>';
+}
+function openParkedList(){
+  const m = _pkModal('parked-list-modal');
+  const l = _parkedList();
+  m.firstChild.innerHTML = '<div class="modal-title">⏸ Ventes en attente</div>' +
+    (l.length ? l.map(p => _parkedCard(p)).join('') : '<div style="padding:16px;text-align:center;color:#15803d;font-weight:700">✅ Aucune vente en attente</div>') +
+    '<div class="modal-btns"><button class="btn-cancel" onclick="document.getElementById(\'parked-list-modal\').classList.remove(\'open\')">Fermer</button></div>';
+  m.classList.add('open');
+}
+function _parkEndShiftHtml(l){
+  if(!l.length) return '';
+  return '<div class="modal-title">⏸ Ventes en attente (' + l.length + ')</div><div class="modal-sub">Reprenez-les (le client est revenu) ou annulez-les (articles remis en stock) avant la caisse du soir.</div>' +
+    l.map(p => _parkedCard(p, true)).join('') + '<hr style="margin:14px 0;border:none;border-top:1px solid var(--line)">';
+}
+function _parkRefresh(){
+  renderParkedBar();
+  const lm = document.getElementById('parked-list-modal'); if(lm && lm.classList.contains('open')) openParkedList();
+  try { if(_endShift) renderEndShift(); } catch(e){}
+  try { renderParkedAdmin(); } catch(e){}
+}
+function resumeParked(id){
+  if(currentTxn && currentTxn.items.length){ showToast('⚠ Terminez la vente en cours, ou mettez-la aussi ⏸ en attente, avant de reprendre.', 5000); return; }
+  const l = _parkedList(), p = l.find(x => x.id === id); if(!p) return;
+  _parkedSave(l.filter(x => x.id !== id));
+  currentTxn = p.txn;
+  currentTxn.employee = currentEmployee || currentTxn.employee;   // the one who finishes gets the sale
+  currentTxn.parkedBy = p.parkedBy;
+  if(p.prepaid) currentTxn.prepaid = p.prepaid;
+  _parkHistAdd({ id: p.id, parkedBy: p.parkedBy, parkedAt: p.parkedAt, note: p.note, total: p.total, n: p.n, prepaid: p.prepaid, outcome: 'reprise', by: currentEmployee || '', at: new Date().toISOString(), store: p.store });
+  try { logActivity('Vente en attente reprise', p.id + ' · ' + formatCFA(p.total) + ' · mise en attente par ' + (p.parkedBy || '?')); } catch(e){}
+  clearInactivityTimer(); inactivityShown = false;
+  saveState();
+  ['parked-list-modal'].forEach(mid => { const m = document.getElementById(mid); if(m) m.classList.remove('open'); });
+  try { if(_endShift) closeEndShift(); } catch(e){}
+  updateSaleUI();
+  _parkRefresh();
+  try { if(typeof showScreen === 'function' && currentEmployee) showScreen('pos'); } catch(e){}
+  showToast('▶ Vente ' + p.id + ' reprise' + (p.prepaid ? ' — reste à payer ' + formatCFA(p.total - p.prepaid.amount) : '') + '.', 5000);
+}
+function cancelParked(id){
+  const l = _parkedList(), p = l.find(x => x.id === id); if(!p) return;
+  if(!confirm('Annuler la vente en attente ' + p.id + (p.note ? ' (' + p.note + ')' : '') + ' ?\n' + p.n + ' article(s) remis en stock — remettez-les en rayon.')) return;
+  if(p.prepaid && !confirm('Le client avait payé ' + formatCFA(p.prepaid.amount) + ' (' + (PAY_LABELS[p.prepaid.method] || p.prepaid.method) + ').\nRendez-lui cet argent maintenant, puis touchez OK.')) return;
+  (p.txn.items || []).forEach(item => { try { markScanLogVoided(item.scanId); pushVoidScanToSheet(item); } catch(e){} });
+  if(p.prepaid) _prepayAdd({ ts: new Date().toISOString(), by: currentEmployee || '', method: p.prepaid.method, amount: -Number(p.prepaid.amount), txnId: p.id, kind: 'remboursement' });
+  _parkedSave(l.filter(x => x.id !== id));
+  _parkHistAdd({ id: p.id, parkedBy: p.parkedBy, parkedAt: p.parkedAt, note: p.note, total: p.total, n: p.n, prepaid: p.prepaid, outcome: 'annulée', by: currentEmployee || '', at: new Date().toISOString(), store: p.store });
+  try { logActivity('Vente en attente annulée', p.id + ' · ' + p.n + ' article(s) · ' + formatCFA(p.total) + ' · mise en attente par ' + (p.parkedBy || '?') + (p.prepaid ? ' · acompte rendu ' + formatCFA(p.prepaid.amount) : '')); } catch(e){}
+  saveState();
+  _parkRefresh();
+  showToast('✕ Vente ' + p.id + ' annulée — articles remis en stock.', 4000);
+}
+function renderParkedAdmin(){
+  const el = document.getElementById('parked-admin'); if(!el) return;
+  const cur = _parkedList(), hist = _parkHist().slice().reverse().slice(0, 40);
+  let h = '';
+  if(cur.length) h += '<div class="dlv-lbl">En attente maintenant (' + cur.length + ')</div>' + cur.map(p =>
+    '<div style="padding:6px 0;border-bottom:1px solid var(--line);font-size:12.5px"><b>' + _pkE(p.note || p.id) + '</b> · ' + _pkTime(p.parkedAt) + ' · ' + _pkE(p.parkedBy) + ' · ' + formatCFA(p.total) +
+    (p.prepaid ? ' · acompte ' + formatCFA(p.prepaid.amount) + ' ' + _pkE(PAY_LABELS[p.prepaid.method] || p.prepaid.method) : '') + '</div>').join('');
+  h += '<div class="dlv-lbl" style="margin-top:8px">Historique (cette caisse)</div>';
+  h += hist.length ? hist.map(x => {
+    const bad = x.outcome === 'annulée';
+    return '<div style="padding:6px 0;border-bottom:1px solid var(--line);font-size:12.5px;' + (bad ? 'color:#b91c1c' : '') + '">' + (bad ? '✕ <b>Annulée</b>' : '▶ Reprise') + ' · ' + _pkE(x.id) + ' · ' + formatCFA(x.total) + ' · ' + x.n + ' art.' +
+      '<br><span class="dlv-dim">mise en attente ' + _pkTime(x.parkedAt) + ' par ' + _pkE(x.parkedBy) + ' → ' + (bad ? 'annulée' : 'reprise') + ' ' + _pkTime(x.at) + ' par ' + _pkE(x.by) + (x.note ? ' · ' + _pkE(x.note) : '') + (x.prepaid ? ' · acompte ' + formatCFA(x.prepaid.amount) : '') + '</span></div>';
+  }).join('') : '<div class="dlv-dim">Rien pour le moment.</div>';
+  el.innerHTML = h;
+}
+// Button + deposit shown in the sale header.
+(function(){
+  const _pkBaseUI = updateSaleUI;
+  updateSaleUI = function(){
+    try { _pkBaseUI(); } catch(e){}
+    try {
+      const has = !!(currentTxn && currentTxn.items.length);
+      const pb = document.getElementById('btn-park-sale');
+      if(pb) pb.style.display = has && !(currentTxn && currentTxn.prepaid) ? 'inline-flex' : 'none';
+      if(currentTxn && currentTxn.prepaid){
+        const st = document.getElementById('sale-status-label');
+        if(st) st.textContent = '▶ Reprise — déjà payé ' + formatCFA(currentTxn.prepaid.amount) + ' (' + (PAY_LABELS[currentTxn.prepaid.method] || currentTxn.prepaid.method) + ') · reste ' + formatCFA(_payDue());
+        const dlv = document.getElementById('btn-delivery'); if(dlv) dlv.style.display = 'none';
+      }
+    } catch(e){}
+  };
+})();
+setTimeout(() => { try { renderParkedBar(); } catch(e){} }, 300);
+
+// ══════════════════════════════════════════
 //  🖥 ÉCRAN CLIENT (29 Oct 2026) — Customer_Display.html in a second window,
 //  dragged onto the screen facing the customer. Same computer, no internet:
 //  the till sends its state through BroadcastChannel « be-customer » and
@@ -16382,7 +16791,7 @@ function _cdState(){
     if(payOpen){
       _cdPayId = currentTxn.id;
       const g = currentTxn.items.reduce((a, it) => a + (it.price || 0) * (it.qty || 1), 0);
-      return { phase:'pay', total, n: currentTxn.items.reduce((a, it) => a + (it.qty || 1), 0), disc: Math.max(0, g - total),
+      return { phase:'pay', total: (currentTxn.prepaid ? _payDue() : total), n: currentTxn.items.reduce((a, it) => a + (it.qty || 1), 0), disc: Math.max(0, g - total),
         items: currentTxn.items.map(it => { const q = it.qty || 1; return { name: it.name, qty: q, price: it.price || 0, lineTotal: it.lineTotal ?? ((it.price || 0) * q) }; }) };
     }
     const items = currentTxn.items.slice().reverse().map(it => {
@@ -17196,14 +17605,14 @@ closeSale = function(){
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
         <div>
           <div style="font-size:11px;color:var(--ink3);margin-bottom:4px">💵 Cash</div>
-          <input class="pin-field" id="sh-end-cash" type="number" min="0" inputmode="numeric"
-            placeholder="0" style="font-size:18px;padding:9px;letter-spacing:0"
+          <input class="pin-field" id="sh-end-cash" type="text" inputmode="numeric" autocomplete="off"
+            placeholder="0" style="font-size:18px;padding:9px;letter-spacing:0;-webkit-text-security:none"
             oninput="updateShiftDiscrepancyPreview()"/>
         </div>
         <div>
           <div style="font-size:11px;color:var(--ink3);margin-bottom:4px">🟠 Orange Money</div>
-          <input class="pin-field" id="sh-end-orange" type="number" min="0" inputmode="numeric"
-            placeholder="0" style="font-size:18px;padding:9px;letter-spacing:0"
+          <input class="pin-field" id="sh-end-orange" type="text" inputmode="decimal" autocomplete="off"
+            placeholder="0,00" style="font-size:18px;padding:9px;letter-spacing:0;-webkit-text-security:none"
             oninput="updateShiftDiscrepancyPreview()"/>
         </div>
       </div>
