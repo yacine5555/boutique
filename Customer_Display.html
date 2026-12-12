@@ -65,8 +65,16 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family
 .omc .who{display:block;font:800 3.4vh var(--body);margin-top:1.4vh;color:#000}
 .omc .who em{font-style:normal;font-weight:600;font-size:2.4vh;color:#3f3f46;display:block}
 .omc small{display:block;font:700 2.3vh var(--body);margin-top:1vh;color:#3f3f46}
-#pay .omc{margin-top:2vh}
-#pay .omc b{font-size:9vh}
+#pay .omc{margin-top:0}
+/* payment: Orange Money box + « Aussi accepté » side panel (cash, card/TPE) */
+.payrow{display:flex;gap:2.5vw;align-items:stretch;justify-content:center;margin-top:1vh;max-width:94vw}
+.also{background:#fff;border:1.2vh solid #000;border-radius:28px;padding:2.2vh 2.4vw;display:flex;flex-direction:column;justify-content:center;gap:2.2vh;text-align:left;min-width:22vw}
+.also-t{font:800 2.8vh var(--body);text-transform:uppercase;letter-spacing:.04em;color:#000;border-bottom:3px solid #000;padding-bottom:1vh}
+.also-i{display:grid;grid-template-columns:auto 1fr;column-gap:1.2vw;align-items:center}
+.also-i span{font-size:5vh;line-height:1;grid-row:span 2}
+.also-i b{font:800 4vh var(--display);color:#000}
+.also-i small{font:700 2.2vh var(--body);color:#3f3f46}
+#pay .omc b{font-size:7.2vh}
 /* idle / thanks */
 #idle,#thanks{flex-direction:column;align-items:center;justify-content:center;gap:4vh;text-align:center}
 .logo{font:800 11vh/1 var(--display);letter-spacing:-.02em}
@@ -109,7 +117,14 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family
 <section class="screen" id="pay">
   <div class="lbl">À payer</div>
   <div class="amt num" id="p-amt"></div>
-  <div id="p-om"></div>
+  <div class="payrow">
+    <div id="p-om"></div>
+    <div class="also">
+      <div class="also-t">Aussi accepté</div>
+      <div class="also-i"><span>💵</span><b>Espèces</b></div>
+      <div class="also-i"><span>💳</span><b>Carte bancaire</b><small>TPE · débit ou crédit</small></div>
+    </div>
+  </div>
   <div class="mm" id="p-mm"></div>
 </section>
 <section class="screen" id="thanks">
