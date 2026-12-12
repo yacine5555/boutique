@@ -57,6 +57,13 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family
 .mm b{display:block;font:800 5vh var(--display);letter-spacing:.04em}
 .mm span{font:600 2.4vh var(--body);opacity:.8}
 .mm .om b{color:#ff9a3c}.mm .wv b{color:#61c3ff}
+/* Orange Money agent code (12 Dec 2026) — code picked by store, amount filled in at payment */
+.omc{background:#ff7900;color:#fff;border-radius:28px;padding:3vh 4vw;text-align:center;box-shadow:0 6px 30px rgba(255,121,0,.25)}
+.omc span{display:block;font:700 2.8vh var(--body);letter-spacing:.04em;text-transform:uppercase;opacity:.95}
+.omc b{display:block;font:800 7.5vh/1.15 var(--display);letter-spacing:.02em;margin-top:1vh;white-space:nowrap}
+.omc small{display:block;font:600 2.3vh var(--body);margin-top:1vh;opacity:.95}
+#pay .omc{margin-top:2vh}
+#pay .omc b{font-size:9vh}
 /* idle / thanks */
 #idle,#thanks{flex-direction:column;align-items:center;justify-content:center;gap:4vh;text-align:center}
 .logo{font:800 11vh/1 var(--display);letter-spacing:-.02em}
@@ -89,6 +96,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family
   <div class="crown">♛</div>
   <div class="logo">Beauty <b>Empire</b></div>
   <div class="loop" id="loop"></div>
+  <div id="idle-om"></div>
   <div class="tag" id="idle-tag">Bienvenue</div>
 </section>
 <section class="screen" id="sale">
@@ -98,6 +106,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family
 <section class="screen" id="pay">
   <div class="lbl">À payer</div>
   <div class="amt num" id="p-amt"></div>
+  <div id="p-om"></div>
   <div class="mm" id="p-mm"></div>
 </section>
 <section class="screen" id="thanks">
@@ -108,7 +117,9 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family
 <div class="setup" id="setup">
   <h3>Écran client</h3>
   <p>Glissez cette fenêtre sur l’écran tourné vers le client, puis passez-la en plein écran (touche F11). Elle suit la caisse toute seule.</p>
-  <label for="s-om">Numéro Orange Money (affiché au paiement)</label><input id="s-om" inputmode="tel" autocomplete="off">
+  <label for="s-code">Code agent Orange Money (7 chiffres) — laissez vide : automatique selon le magasin</label><input id="s-code" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="automatique">
+  <p id="s-auto"></p>
+  <label for="s-om">Numéro Orange Money (facultatif, affiché au paiement)</label><input id="s-om" inputmode="tel" autocomplete="off">
   <label for="s-wv">Numéro Wave</label><input id="s-wv" inputmode="tel" autocomplete="off">
   <button id="s-save">Enregistrer</button>
   <p>Touche S pour rouvrir ce réglage.</p>
@@ -119,6 +130,18 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const F = n => Math.round(Number(n) || 0).toLocaleString('fr-FR').replace(/ | /g, ' ') + ' F';
 function ls(k, v){ try { if(v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch(e){ return null; } }
 const ini = nm => { const w = String(nm || '').replace(/[^A-Za-zÀ-ÿ0-9 ]/g, ' ').split(/\s+/).filter(Boolean); return w.length ? (w[0][0] + (w[1] ? w[1][0] : '')).toUpperCase() : '•'; };
+// Orange Money agent codes per store (12 Dec 2026). The till sends its store in every message (st.loc).
+const OM_AGENT = { 'Store 1': '4185327', 'Store 2': '2381420' };   // Balkuy, Ouaga 2000
+const SHOW_IDLE_PHOTOS = false;   // product-photo loop between sales: off for now (Orange Money only)
+let lastLoc = ls('cd_loc') || '';
+function omCode(){ const c = (ls('cd_om_code') || '').replace(/\D/g, ''); if(c.length === 7) return c; return OM_AGENT[(S && S.loc) || lastLoc] || ''; }
+function omCard(amount){
+  const c = omCode(); if(!c) return '';
+  const amt = Math.round(Number(amount) || 0);
+  return amt > 0
+    ? `<div class="omc"><span>Payer par Orange Money — composez</span><b class="num">*144*3*${c}*${amt}#</b><small>puis votre code secret</small></div>`
+    : `<div class="omc"><span>Orange Money — code agent</span><b class="num">*144*3*${c}*Montant#</b></div>`;
+}
 let loopSig = '', S = null, last = '', lastTop = '', loopTimer = null, loopI = 0, thanksTimer = null;
 
 function show(id){ document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id)); }
@@ -145,6 +168,7 @@ function render(){
     clearInterval(loopTimer); loopTimer = null;
     show('pay');
     $('#p-amt').textContent = F(st.total);
+    $('#p-om').innerHTML = omCard(st.total);
     const om = ls('cd_om') || '', wv = ls('cd_wave') || '';
     $('#p-mm').innerHTML = (om ? `<div class="om"><span>Orange Money</span><b class="num">${esc(om)}</b></div>` : '') + (wv ? `<div class="wv"><span>Wave</span><b class="num">${esc(wv)}</b></div>` : '');
   } else if(st.phase === 'thanks'){
@@ -154,6 +178,9 @@ function render(){
   } else {
     show('idle');
     $('#idle-tag').textContent = st.store ? st.store : 'Bienvenue';
+    $('#idle-om').innerHTML = omCard(0);
+    if(!SHOW_IDLE_PHOTOS){ clearInterval(loopTimer); loopTimer = null; $('#loop').style.display = 'none'; return; }
+    $('#loop').style.display = '';
     const sig = JSON.stringify((st.idle || []).map(x => x.photo));
     if(!loopTimer || sig !== loopSig){ clearInterval(loopTimer); loopTimer = null; loopSig = sig; startLoop(); }
   }
@@ -176,6 +203,7 @@ function receive(data){
   last = str;
   const prevPhase = S && S.phase;
   S = data;
+  if(data.loc && data.loc !== lastLoc){ lastLoc = data.loc; ls('cd_loc', lastLoc); }
   $('#setup').classList.remove('on');
   if(data.phase === 'thanks'){ clearTimeout(thanksTimer); thanksTimer = setTimeout(() => { if(S && S.phase === 'thanks'){ S = Object.assign({}, S, { phase:'idle' }); render(); } }, 9000); }
   render();
@@ -185,10 +213,16 @@ window.addEventListener('storage', e => { if(e.key === 'be_customer_state' && e.
 try { const s0 = localStorage.getItem('be_customer_state'); if(s0) receive(JSON.parse(s0)); } catch(e){}
 render();
 // setup
-$('#s-om').value = ls('cd_om') || ''; $('#s-wv').value = ls('cd_wave') || '';
-if(!S || (!ls('cd_om') && !ls('cd_wave'))) $('#setup').classList.add('on');
-$('#s-save').onclick = () => { ls('cd_om', $('#s-om').value.trim()); ls('cd_wave', $('#s-wv').value.trim()); $('#setup').classList.remove('on'); render(); };
-document.addEventListener('keydown', e => { if((e.key === 's' || e.key === 'S') && document.activeElement.tagName !== 'INPUT') $('#setup').classList.toggle('on'); });
+$('#s-om').value = ls('cd_om') || ''; $('#s-wv').value = ls('cd_wave') || ''; $('#s-code').value = ls('cd_om_code') || '';
+function setupInfo(){ const L = { 'Store 1':'Balkuy', 'Store 2':'Ouaga 2000' }[(S && S.loc) || lastLoc]; $('#s-auto').textContent = L ? 'Magasin détecté par la caisse : ' + L + ' → code ' + (OM_AGENT[(S && S.loc) || lastLoc]) + '.' : 'Ouvrez la caisse (bouton 🖥 Écran client) pour détecter le magasin.'; }
+setupInfo();
+if(!S) $('#setup').classList.add('on');
+$('#s-save').onclick = () => { const c = $('#s-code').value.replace(/\D/g, ''); ls('cd_om_code', c.length === 7 ? c : ''); ls('cd_om', $('#s-om').value.trim()); ls('cd_wave', $('#s-wv').value.trim()); $('#setup').classList.remove('on'); render(); };
+document.addEventListener('keydown', e => { if((e.key === 's' || e.key === 'S') && document.activeElement.tagName !== 'INPUT'){ setupInfo(); $('#setup').classList.toggle('on'); } });
+// One click/tap or key on this screen = full screen (Chrome needs a gesture on the page itself).
+function goFull(){ try { if(!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); } catch(e){} }
+document.addEventListener('click', e => { if(!e.target.closest('.setup')) goFull(); });
+document.addEventListener('keydown', e => { if(e.key === 'Enter' && document.activeElement.tagName !== 'INPUT') goFull(); });
 document.addEventListener('mousemove', () => { document.body.style.cursor = 'auto'; clearTimeout(window._ct); window._ct = setTimeout(() => document.body.style.cursor = 'none', 2500); });
 </script>
 </body>

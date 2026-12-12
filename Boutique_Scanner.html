@@ -16315,9 +16315,19 @@ function _lblTill(raw){
   return true;
 }
 
-function openCustomerDisplay(){
-  const w = window.open('Customer_Display.html', 'be_customer', 'popup,width=1280,height=800');
-  if(!w) showToast('⚠ Le navigateur a bloqué la fenêtre : autorisez les fenêtres pop-up pour ce site.', 6000);
+// 12 Dec 2026: opens straight on the other screen (customer side) when Chrome allows it
+// (Window Management permission, asked once); otherwise same popup as before, to drag across.
+async function openCustomerDisplay(){
+  let feat = 'popup,width=1280,height=800';
+  try {
+    if('getScreenDetails' in window){
+      const sd = await window.getScreenDetails();
+      const other = (sd.screens || []).find(x => x !== sd.currentScreen);
+      if(other) feat = 'popup,fullscreen,left=' + other.availLeft + ',top=' + other.availTop + ',width=' + other.availWidth + ',height=' + other.availHeight;
+    }
+  } catch(e){}
+  const w = window.open('Customer_Display.html', 'be_customer', feat);
+  if(!w) showToast(feat.indexOf('fullscreen') >= 0 ? '🖥 Touchez encore une fois « Écran client ».' : '⚠ Le navigateur a bloqué la fenêtre : autorisez les fenêtres pop-up pour ce site.', 6000);
   else { _cdLast = ''; setTimeout(_cdPublish, 600); }
 }
 function _cdIdleList(){
@@ -16353,7 +16363,9 @@ function _cdState(){
 }
 function _cdPublish(){
   try {
-    const st = _cdState(), str = JSON.stringify(st);
+    const st = _cdState();
+    try { st.loc = _defaultPriceLocation(); } catch(e){}   // tells the customer screen which store (Orange Money code)
+    const str = JSON.stringify(st);
     if(str === _cdLast) return;
     _cdLast = str;
     if(_cdChan) _cdChan.postMessage(st);
