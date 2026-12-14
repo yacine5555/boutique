@@ -368,8 +368,25 @@ function zonePhoto(loc, zone){
 }
 // 🔫 Scanner : clavier AZERTY → chiffres (à"&§… = 0316…). Seulement si TOUT le code est fait de ces touches.
 const AZ = { '&':'1', 'é':'2', '"':'3', "'":'4', '(':'5', '§':'6', '-':'6', 'è':'7', '!':'8', '_':'8', 'ç':'9', 'à':'0' };
-function fixAzerty(raw){ const s = String(raw || '').trim(); if(!s || /\d/.test(s)) return s;
-  const a = [...s]; return a.every(ch => AZ[ch]) ? a.map(ch => AZ[ch]).join('') : s; }
+// 🧹 (14 déc. 2026) Nettoyage de chaque scan avant contrôle, pour TOUS les scanners :
+//  • caractères invisibles ajoutés par certains scanners (espace, Tab, retour à la ligne…) → enlevés ;
+//  • préfixe de symbologie « ]E0 », « ]C1 »… (option AIM ID de certains scanners) → enlevé ;
+//  • code Code 39 entouré d'étoiles « *123* » → étoiles enlevées ;
+//  • code à moitié en AZERTY (« 6&&à... ») ou scanner réglé en français sur un clavier anglais (« !@#... ») → remis en chiffres.
+//  Rien n'est changé dès qu'il y a une lettre (étiquettes d'étagère S1-…, QR de zone, noms).
+const US_SH = { '!':'1', '@':'2', '#':'3', '$':'4', '%':'5', '^':'6', '&':'7', '*':'8', '(':'9', ')':'0' };
+function fixAzerty(raw){
+  let s = String(raw || '').replace(/[\u0000-\u0020\u007F\u00A0\u200B-\u200D\u2060\uFEFF]/g, '');
+  if(!s) return s;
+  s = s.replace(/^\][A-Za-z][0-9A-Za-z]/, '');
+  const st = /^\*(\d+)\*$/.exec(s); if(st) s = st[1];
+  if(/^\d+$/.test(s) || /[A-Za-z]/.test(s)) return s;
+  const a = [...s], dig = ch => ch >= '0' && ch <= '9';
+  if(a.every(ch => dig(ch) || AZ[ch])) return a.map(ch => dig(ch) ? ch : AZ[ch]).join('');
+  if(a.every(ch => dig(ch) || US_SH[ch])) return a.map(ch => dig(ch) ? ch : US_SH[ch]).join('');
+  return s; }
+// Ce que le scanner a vraiment envoyé, caractères invisibles rendus visibles (pour le message d'erreur).
+function scanShow(raw){ return String(raw || '').slice(0, 30).replace(/\t/g, '⇥').replace(/[\r\n]/g, '↵').replace(/ /g, '·').replace(/[\u0000-\u001F\u007F\u00A0\u200B-\u200D\u2060\uFEFF]/g, '¿'); }
 // 🔁 Même code-barres revenu en moins de 1,5 s (scanner en mode auto) → ignoré.
 // Le délai repart à chaque nouvelle lecture : un article tenu devant le scanner ne compte qu'une fois.
 const DUP_MS = 1500; let dupLast = '', dupAt = 0, dupBuzzed = false;
@@ -826,7 +843,7 @@ function addScan(raw, fromCam){
   raw = fixAzerty(raw); if(!raw || !C) return;
   if(parseShelf(raw)){ beep(false); toast('C’est une étiquette d’étagère. Touchez d’abord « Terminer ✔ ».'); return; }
   const code = aliasOf(raw);
-  if(!/^\d{4,20}$/.test(code)){ beep(false); toast('Code illisible. Rescannez.'); return; }
+  if(!/^\d{4,20}$/.test(code)){ beep(false); toast('Code illisible. Rescannez. (reçu : « ' + scanShow(code) + ' »)'); return; }
   if(!fromCam && scanDup(code)){ C.ignored = (C.ignored || 0) + 1; saveDraft(); return; }
   const sh = lblShared(code);
   if(sh) return lblAsk(sh, (c2, nm) => addCode(c2, nm));
@@ -1090,7 +1107,7 @@ function adminScan(gi){
   const me = g.me || (g.me = {});   // k → { barcode, name, qty }
   const add = raw => {
     const code = aliasOf(fixAzerty(raw));
-    if(!/^\d{4,20}$/.test(code)){ beep(false); toast('Code illisible. Rescannez.'); return; }
+    if(!/^\d{4,20}$/.test(code)){ beep(false); toast('Code illisible. Rescannez. (reçu : « ' + scanShow(code) + ' »)'); return; }
     if(scanDup(code)) return;
     const k = bkey(code);
     if(!me[k]){ const r = groupRows(g).find(x => x.k === k); me[k] = { barcode: r ? r.bc : code, name: (r && r.name) || nameOf(code) || '', qty: 0 }; }
@@ -1320,7 +1337,7 @@ async function mtfLoad(){
 }
 function mtfAdd(raw){
   const code = aliasOf(fixAzerty(raw));
-  if(!/^\d{3,14}$/.test(code)){ beep(false); toast('Code illisible. Rescannez.'); return; }
+  if(!/^\d{3,14}$/.test(code)){ beep(false); toast('Code illisible. Rescannez. (reçu : « ' + scanShow(code) + ' »)'); return; }
   if(scanDup(code)) return;
   const k = bkey(code), st = (MTF.stock || []).find(x => bkey(x.barcode) === k);
   const l = MTF.lines[k] = MTF.lines[k] || { barcode: st ? st.barcode : code, name: (st && st.name) || nameOf(code) || '', qty: 0 };
@@ -1774,7 +1791,7 @@ function addTake(raw, fromCam){
   raw = fixAzerty(raw); if(!raw || !A) return;
   if(parseShelf(raw)){ beep(false); if(camIsOpen()) camOk('Étiquette : touchez d’abord Terminé ✔', true); else toast('C’est une étiquette d’étagère. Touchez d’abord « Terminé ✔ ».'); return; }
   const code = aliasOf(raw);
-  if(!/^\d{4,20}$/.test(code)){ beep(false); if(camIsOpen()) camOk('Code illisible', true); else toast('Code illisible. Rescannez.'); return; }
+  if(!/^\d{4,20}$/.test(code)){ beep(false); if(camIsOpen()) camOk('Code illisible', true); else toast('Code illisible. Rescannez. (reçu : « ' + scanShow(code) + ' »)'); return; }
   if(!fromCam && scanDup(code)) return;
   const k = bkey(code), arr0 = arrActive(A.loc), ln = arr0 ? arr0.lines.find(l => bkey(l.barcode) === k) : null, nm = nameOf(code) || (ln && ln.name) || '';
   let it = A.items.find(x => bkey(x.barcode) === k);
@@ -1967,7 +1984,7 @@ function rsHTML(){
 function rsTake(raw, fromCam){
   const code = aliasOf(fixAzerty(raw));
   if(parseShelf(code)){ beep(false); camOk && camIsOpen() ? camOk('Étiquette d’étagère : scannez un article', true) : toast('Étiquette d’étagère : scannez un article.'); return; }
-  if(!/^\d{4,20}$/.test(code)){ beep(false); if(camIsOpen()) camOk('Code illisible', true); else toast('Code illisible. Rescannez.'); return; }
+  if(!/^\d{4,20}$/.test(code)){ beep(false); if(camIsOpen()) camOk('Code illisible', true); else toast('Code illisible. Rescannez. (reçu : « ' + scanShow(code) + ' »)'); return; }
   if(!fromCam && scanDup(code)) return;
   const k = bkey(code), l = RS.lines.find(x => x.k === k && x.src);
   const say = (t, bad) => { if(camIsOpen()) camOk(t, bad); else toast(t); };
@@ -2083,7 +2100,7 @@ function rqfAdd(code, name){
 }
 function rqfTake(raw, fromCam){
   const code = aliasOf(fixAzerty(raw));
-  if(!/^\d{4,20}$/.test(code)){ beep(false); if(camIsOpen()) camOk('Code illisible', true); else toast('Code illisible. Rescannez.'); return; }
+  if(!/^\d{4,20}$/.test(code)){ beep(false); if(camIsOpen()) camOk('Code illisible', true); else toast('Code illisible. Rescannez. (reçu : « ' + scanShow(code) + ' »)'); return; }
   if(!fromCam && scanDup(code)) return;
   rqfAdd(code);
 }
@@ -2502,7 +2519,7 @@ function lookHTML(){
 function bindLook(){
   const inp = $('#lscan');
   const take = raw => { raw = fixAzerty(raw); if(!raw) return;
-    if(!/^\d{4,14}$/.test(raw)){ beep(false); toast(parseShelf(raw) ? 'C’est une étiquette d’étagère. Scannez le produit.' : 'Code illisible : vérifiez la langue du clavier et rescannez.'); return; }
+    if(!/^\d{4,14}$/.test(raw)){ beep(false); toast(parseShelf(raw) ? 'C’est une étiquette d’étagère. Scannez le produit.' : 'Code illisible : vérifiez la langue du clavier et rescannez. (reçu : « ' + scanShow(raw) + ' »)'); return; }
     beep(true); LK = { bc: aliasOf(raw), qty: 1, busy:false, res:null, err:'' }; render(); };
   inp.onkeydown = e => { if(e.key === 'Enter'){ e.preventDefault(); const v = inp.value; inp.value = ''; take(v); } };
   $('#lok').onclick = () => { const v = inp.value; inp.value = ''; take(v); };
@@ -2667,7 +2684,7 @@ function bindFl(){
   if(d && d.open){
     const inp = $('#flscan');
     const take = raw => { raw = fixAzerty(raw); if(!raw) return;
-      if(!/^\d{3,14}$/.test(raw)){ beep(false); toast('Code illisible : vérifiez la langue du clavier et rescannez.'); return; }
+      if(!/^\d{3,14}$/.test(raw)){ beep(false); toast('Code illisible : vérifiez la langue du clavier et rescannez. (reçu : « ' + scanShow(raw) + ' »)'); return; }
       if(scanDup(raw)) return;
       const bc = aliasOf(raw), k = bkey(bc), want = flWant();
       const l = want.find(x => bkey(x.barcode) === k && flGot(x) < x.qty) || want.find(x => bkey(x.barcode) === k);
@@ -2840,7 +2857,7 @@ function bindRf(){
   const inp = $('#rfscan');
   const take = raw => { raw = fixAzerty(raw); if(!raw) return;
     if(parseShelf(raw)){ beep(false); toast('Pas besoin de l’étiquette : scannez le produit.'); return; }
-    if(!/^\d{3,14}$/.test(raw)){ beep(false); toast('Code illisible : vérifiez la langue du clavier et rescannez.'); return; }
+    if(!/^\d{3,14}$/.test(raw)){ beep(false); toast('Code illisible : vérifiez la langue du clavier et rescannez. (reçu : « ' + scanShow(raw) + ' »)'); return; }
     if(scanDup(raw)) return;
     rfAdd(aliasOf(raw));
   };
@@ -3013,7 +3030,7 @@ function sosHTML(){
 function bindSos(){
   const loc = curLoc(), inp = $('#sscan');
   const take = raw => { raw = fixAzerty(raw); if(!raw) return;
-    if(!/^\d{3,14}$/.test(raw)){ beep(false); toast('Code illisible : vérifiez la langue du clavier et rescannez.'); return; }
+    if(!/^\d{3,14}$/.test(raw)){ beep(false); toast('Code illisible : vérifiez la langue du clavier et rescannez. (reçu : « ' + scanShow(raw) + ' »)'); return; }
     if(scanDup(raw)) return;
     sosAdd(aliasOf(raw)); };
   inp.onkeydown = e => { if(e.key === 'Enter'){ e.preventDefault(); const v = inp.value; inp.value = ''; take(v); } };

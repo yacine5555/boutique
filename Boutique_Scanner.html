@@ -3695,6 +3695,22 @@ function newSaleFromPrompt() {
 function isCleanBarcode(raw){
   return /^\d+$/.test(raw);
 }
+// 🧹 (14 déc. 2026) Même nettoyage que dans Empire Staff : invisibles (espace, Tab, ↵),
+// préfixe « ]E0 »/« ]C1 », étoiles Code 39, AZERTY à moitié converti ou « !@#… » → chiffres.
+// Seulement utilisé quand le code n'est pas déjà propre ; rien ne change s'il y a une lettre.
+function cleanScanCode(raw){
+  const AZ = { '&':'1', 'é':'2', '"':'3', "'":'4', '(':'5', '§':'6', '-':'6', 'è':'7', '!':'8', '_':'8', 'ç':'9', 'à':'0' };
+  const US = { '!':'1', '@':'2', '#':'3', '$':'4', '%':'5', '^':'6', '&':'7', '*':'8', '(':'9', ')':'0' };
+  let s = String(raw || '').replace(/[\u0000-\u0020\u007F\u00A0\u200B-\u200D\u2060\uFEFF]/g, '');
+  if(!s) return s;
+  s = s.replace(/^\][A-Za-z][0-9A-Za-z]/, '');
+  const st = /^\*(\d+)\*$/.exec(s); if(st) s = st[1];
+  if(/^\d+$/.test(s) || /[A-Za-z]/.test(s)) return s;
+  const a = [...s], dig = ch => ch >= '0' && ch <= '9';
+  if(a.every(ch => dig(ch) || AZ[ch])) return a.map(ch => dig(ch) ? ch : AZ[ch]).join('');
+  if(a.every(ch => dig(ch) || US[ch])) return a.map(ch => dig(ch) ? ch : US[ch]).join('');
+  return s;
+}
 function rejectDirtyBarcode(raw){
   setFeedback("error", "⚠️", lang==='fr' ? 'Code invalide — vérifiez le clavier' : 'Invalid code — check keyboard layout',
     [{text: raw}], raw);
@@ -3744,6 +3760,7 @@ function processScan() {
   if(_lpCatch(raw)) return;
   if(_pnCatch(raw)) return;
   if(_catKeyword(raw)) return;
+  if(!isCleanBarcode(raw)) raw = cleanScanCode(raw) || raw;
   if(!isCleanBarcode(raw)){ rejectDirtyBarcode(raw); return; }
   raw = resolveAlias(raw);
   if(_lblTill(raw)) return;
@@ -4129,6 +4146,7 @@ function processHoldScan() {
   let raw = input.value.trim();
   input.value = ""; input.focus();
   if(!raw) return;
+  if(!isCleanBarcode(raw)) raw = cleanScanCode(raw) || raw;
   if(!isCleanBarcode(raw)){ rejectDirtyBarcode(raw); return; }
   raw = resolveAlias(raw);
   if(isNoBarcodeCode(raw)){ doLogScan(raw, noBarcodeProduct(), false); return; }
