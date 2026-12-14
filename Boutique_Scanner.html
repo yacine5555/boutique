@@ -11068,7 +11068,7 @@ function renderTx(){
   else if(_tx.mode === 'check' && _tx.open) h += _txCheckHTML();
   else if(_tx.tab === 'new') h += _txNewHTML();
   else if(_tx.tab === 'pick') h += _txListHTML('pick');
-  else if(_tx.tab === 'recv') h += _txListHTML('recv');
+  else if(_tx.tab === 'recv') h += '<div class="tx-card" style="border:2px solid #c2410c;background:#fff7ed"><b>📱 Recevez sur le téléphone</b><div class="dlv-dim" style="margin-top:4px">Empire Staff → <b>🚚 Arrivage</b> (un toucher quand les cartons sont là), puis chaque étagère : étiquette → <b>➕ Ajouter</b> → scanner ce que vous posez. La réception ci-dessous reste possible en secours.</div></div>' + _txListHTML('recv');
   else h += _txLogHTML();
   root.innerHTML = h;
   const s = document.getElementById('tx-scan'); if(s && !('ontouchstart' in window)) s.focus();

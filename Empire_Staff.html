@@ -158,6 +158,15 @@ main{padding:14px 14px calc(110px + env(safe-area-inset-bottom));max-width:640px
 .pad button{height:72px;border-radius:50%;border:0;background:rgba(255,255,255,.14);color:#fff;font-size:28px;font-weight:800}
 .lockerr{min-height:24px;color:#ffb3c0;font-weight:700;margin-top:8px}
 .camwrap{position:fixed;inset:0;z-index:40;background:#000}
+.camwrap.dock{inset:auto;top:0;left:0;right:0;height:38vh;box-shadow:0 4px 16px rgba(0,0,0,.35)}
+.camwrap.dock .frame{top:30%;height:36%}
+.camwrap.dock .ui{padding:8px 10px;font-size:14px}
+.camwrap.dock .ui button{padding:10px 14px;font-size:15px}
+.camwrap .frame.hit{border-color:#22c55e;box-shadow:0 0 0 6px rgba(34,197,94,.35)}
+.camok{position:absolute;left:50%;top:10px;transform:translateX(-50%);max-width:88%;padding:6px 14px;border-radius:999px;background:#16a34a;color:#fff;font-weight:800;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:0;transition:opacity .15s}
+.camok.on{opacity:1}
+.camok.bad{background:#dc2626}
+body.camdock{padding-top:38vh}
 .camwrap video{width:100%;height:100%;object-fit:cover}
 .camwrap .frame{position:absolute;left:10%;right:10%;top:35%;height:22%;border:4px solid #f0559c;border-radius:16px}
 .camwrap .ui{position:absolute;left:0;right:0;bottom:0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));display:flex;gap:10px;align-items:center;background:rgba(0,0,0,.6);color:#fff;font-weight:700}
@@ -471,6 +480,21 @@ async function flush(){
         const d = await post2(pos.url, Object.assign({ key: pos.key, action:'saveTransfer' }, o.t));
         if(d && d.ok) QUEUE = QUEUE.filter(x => x !== o);
         else { o.err = (d && d.error) || 'refusé'; if(!o.told){ toast('📦 Transfert gardé sur le téléphone : ' + o.err); o.told = 1; } }
+      } else if(o.kind === 'place'){
+        const d = await post(Object.assign({ action:'placeItems', by: o.by, userHash: o.hash }, o.body));
+        if(d && (d.success || d.ok)){ QUEUE = QUEUE.filter(x => x !== o); if(d.issues && d.issues.length) toast('Stock à vérifier : ' + d.issues[0]); }
+        else if(d && /Rien à ranger/i.test(d.error || '')){
+          // Rien dans « Non placé » pour ces articles : posés sans arrivage reçu → 1981 est prévenu.
+          QUEUE = QUEUE.filter(x => x !== o);
+          QUEUE.push({ kind:'act', body: { store: storeLabel(o.body.location), device: 'Empire Staff', employee: o.by, type: '⚠ Ajouté sans arrivage',
+            detail: (o.body.items[0] ? o.body.items[0].toZone + ' · ' : '') + o.body.items.map(it => (it.name || it.barcode) + ' ×' + it.qty).join(', ').slice(0, 400) } });
+        }
+        else if(d && d.error){ if(/Unknown action|Invalid/i.test(d.error)){ if(!o.told){ toast('➕ Gardé sur le téléphone : le Sheet n’est pas encore à jour.'); o.told = 1; } } else { o.err = d.error; if(!o.told){ toast('➕ ' + d.error); o.told = 1; } } }
+      } else if(o.kind === 'act'){
+        const pos = posLink();
+        if(!pos.url){ o.err = 'Lien de la caisse manquant'; continue; }
+        const d = await post2(pos.url, Object.assign({ key: pos.key, action:'logActivity' }, o.body));
+        if(d && d.ok) QUEUE = QUEUE.filter(x => x !== o);
       } else if(o.kind === 'maman'){
         const d = await post(Object.assign({ action:'mamanSale', by: o.by, userHash: o.hash }, o.body));
         if(d && d.success){ QUEUE = QUEUE.filter(x => x !== o); MAM.at = 0; }
@@ -529,6 +553,9 @@ function render(){
   else if(V.s === 'demandes'){ t.innerHTML = '🙋 Demandes des clients<small>Ce que les clients veulent et qu’on n’a pas</small>'; m.innerHTML = dmHTML(); bindDm(); }
   else if(V.s === 'demander'){ t.innerHTML = '📋 Demander un comptage<small>Le personnel le voit en se connectant</small>'; m.innerHTML = rqHTML(); bindRq(); }
   else if(V.s === 'inconnus'){ t.innerHTML = '🆕 Produits inconnus<small>Scannés par le personnel</small>'; m.innerHTML = unkHTML(); bindUnk(); }
+  else if(V.s === 'add'){ t.innerHTML = A ? '➕ ' + esc(A.zone) + ' · ' + esc(spotLabel(A.loc, A.zone, A.spot)) + '<small>' + esc(locName(A.loc)) + ' · ajouter</small>' : 'Ajouter'; m.innerHTML = addHTML(); bindAdd(); }
+  else if(V.s === 'arrivages'){ t.innerHTML = '🚚 Arrivages<small>Envoyés, reçus, rangés — écarts</small>'; m.innerHTML = arrAdminHTML(); bindArrAdmin(); }
+  if(camRouted && ['pick', 'add', 'count'].indexOf(V.s) === -1){ CAM_ROUTE = null; closeCamera(true); }
 }
 function isAdmin(){ return user && user.role === 'Admin'; }
 function isMaman(){ return user && user.role === 'Maman'; }
@@ -593,6 +620,7 @@ function homeHTML(){
   if(isMaman()) return mamanHomeHTML();
   let h = storeSwitch() + dayHTML() + motBanners();
   if(!online) h += `<div class="notice warn">Pas de réseau : vous pouvez compter quand même. Tout part dès que le réseau revient.</div>`;
+  h += arrHomeHTML();
   if(C && (C.items.length || C.spot)) h += `<button class="big okc" data-act="resume"><span>⏯</span><div>Reprendre ${esc(C.zone)}<small>${esc(spotLabel(C.loc, C.zone, C.spot))} · ${C.items.length} produit(s) déjà scanné(s)</small></div></button>`;
   // 🌅 comptage du matin
   const mz = morningZones(curLoc());
@@ -631,6 +659,7 @@ function homeHTML(){
   if(isAdmin()){
     h += `<div class="sect">Admin</div><button class="big alt" data-act="valider"><span>✅</span><div>À valider<small>Garder un comptage ou faire recompter</small></div></button>`;
     h += `<div class="sect">Maman</div>` + mamanTiles();
+    h += `<button class="big alt" data-act="arrivages"><span>🚚</span><div>Arrivages${arrAlertCount() ? ' · ⚠ ' + arrAlertCount() + ' à vérifier' : ''}<small>Envoyés, reçus, rangés — et les écarts</small></div></button>`;
     h += `<button class="big alt" data-act="equipe"><span>👥</span><div>Journée de l’équipe<small>Qui a fait quoi aujourd’hui, par magasin</small></div></button>`;
     h += `<button class="big alt" data-act="precision"><span>🎯</span><div>Précision des comptages<small>Qui compte juste, qui se trompe</small></div></button>`;
     h += `<button class="big alt" data-act="inconnus"><span>🆕</span><div>Produits inconnus${UNK.items ? ' (' + UNK.items.length + ')' : ''}<small>Photo + code-barres : donner nom, prix, coût</small></div></button>`;
@@ -653,7 +682,7 @@ function bindHome(){
   const eq = document.querySelector('[data-act="equipe"]'); if(eq) eq.onclick = () => { TEAM.loc = curLoc(); go({ s:'equipe' }); loadTeam(0); };
   const pr = document.querySelector('[data-act="precision"]'); if(pr) pr.onclick = () => { go({ s:'precision' }); loadAcc(7); };
   const un = document.querySelector('[data-act="inconnus"]'); if(un) un.onclick = () => { go({ s:'inconnus' }); loadUnk(); };
-  bindStoreSwitch(); bindDay();
+  bindStoreSwitch(); bindDay(); bindArrHome();
   document.querySelectorAll('[data-rq]').forEach(b => b.onclick = () => openReq(b.dataset.rq));
   document.querySelectorAll('[data-mz]').forEach(b => b.onclick = () => openZone(curLoc(), b.dataset.mz, { morning: 1 }));
   const lk = document.querySelector('[data-act="lookup"]'); if(lk) lk.onclick = () => { LK = { bc:'', qty:1, busy:false, res:null, err:'' }; go({ s:'lookup' }); };
@@ -701,19 +730,35 @@ function bindPick(){
   const take = raw => { raw = fixAzerty(raw); if(!raw) return; const sh = parseShelf(raw);
     if(!sh){ beep(false); toast(/^\d{6,}$/.test(raw) ? 'C’est un produit. Scannez d’abord l’étiquette de l’étagère.' : 'Étiquette inconnue. Réessayez ou touchez l’étagère.'); return; }
     if(!sh.spot){ go({ s:'pick', loc: sh.loc, zone: sh.zone }); return; }
-    beep(true); startShelf(sh); };
+    beep(true); if(camIsOpen()) camOk('✓ Étagère ' + sh.zone);
+    shelfMode(sh); };
+  CAM_ROUTE = code => take(code);
   inp.onkeydown = e => { if(e.key === 'Enter'){ e.preventDefault(); const v = inp.value; inp.value = ''; take(v); } };
   $('#ok').onclick = () => { const v = inp.value; inp.value = ''; take(v); };
-  $('#cam').onclick = () => openCamera(code => take(code), true);
+  $('#cam').onclick = () => openCamera(null, false, true);
   document.querySelectorAll('[data-loc]').forEach(b => b.onclick = () => { ls('es_loc', b.dataset.loc); V = { s:'pick', loc: b.dataset.loc }; history.replaceState(V, ''); render(); });
   document.querySelectorAll('[data-z]').forEach(b => b.onclick = () => {
     const z = zoneList(loc).find(q => q.c === b.dataset.z), sps = zoneSpots(z);
-    if(sps.length === 1) return startShelf({ loc, zone: z.c, spot: sps[0].code });
+    if(sps.length === 1) return shelfMode({ loc, zone: z.c, spot: sps[0].code });
     V = { s:'pick', loc, zone: z.c }; history.replaceState(V, ''); render(); window.scrollTo(0, 0);
   });
-  document.querySelectorAll('[data-sp]').forEach(b => b.onclick = () => startShelf({ loc, zone: V.zone, spot: b.dataset.sp }));
+  document.querySelectorAll('[data-sp]').forEach(b => b.onclick = () => shelfMode({ loc, zone: V.zone, spot: b.dataset.sp }));
   const zb = document.querySelector('[data-act="zones"]'); if(zb) zb.onclick = () => { V = { s:'pick', loc }; history.replaceState(V, ''); render(); };
   setTimeout(() => inp.focus({ preventScroll: true }), 50);
+}
+// ➕ Ajouter / 🔢 Compter (14 déc.) — après l'étiquette d'étagère. Les comptages demandés,
+// du matin et les vérifications restent des comptages (pas de choix).
+function shelfMode(sh){
+  if(V.s === 'pick' && (V.req || V.morning)) return startShelf(sh);
+  const arr = arrActive(sh.loc);
+  openSheet(`<h3>${esc(sh.zone)} · ${esc(spotLabel(sh.loc, sh.zone, sh.spot))}</h3><div class="sub">${esc(locName(sh.loc))}</div>
+    <button class="go ok" id="smA" style="font-size:24px;padding:22px">➕ Ajouter<small style="display:block;font-size:14px;font-weight:600">Je pose des articles sur cette étagère${arr ? ' (arrivage)' : ''}</small></button>
+    <button class="go" id="smC" style="font-size:24px;padding:22px;background:#6d28d9">🔢 Compter<small style="display:block;font-size:14px;font-weight:600">Je compte toute l’étagère</small></button>
+    <button class="ghost" id="smX">Autre étagère</button>`, () => {
+    $('#smA').onclick = () => { closeSheet(); startAdd(sh); };
+    $('#smC').onclick = () => { closeSheet(); startShelf(sh); };
+    $('#smX').onclick = closeSheet;
+  });
 }
 function startShelf(sh){
   const same = C && C.loc === sh.loc && C.spot === sh.spot && (C.check || '') === (sh.check || '');
@@ -754,7 +799,8 @@ function bindCount(){
   const inp = $('#scan');
   inp.onkeydown = e => { if(e.key === 'Enter'){ e.preventDefault(); const v = inp.value; inp.value = ''; addScan(v); } };
   $('#ok').onclick = () => { const v = inp.value; inp.value = ''; addScan(v); inp.focus({ preventScroll: true }); };
-  $('#cam').onclick = () => openCamera(null, false);
+  CAM_ROUTE = (code, fc) => addScan(code, fc);
+  $('#cam').onclick = () => openCamera(null, false, true);
   document.querySelectorAll('[data-inc]').forEach(b => b.onclick = () => { C.items[+b.dataset.inc].count++; saveDraft(); render(); });
   document.querySelectorAll('[data-dec]').forEach(b => b.onclick = () => { const i = +b.dataset.dec, it = C.items[i]; it.count--; if(it.count <= 0) C.items.splice(i, 1); saveDraft(); render(); });
   document.querySelectorAll('[data-ph]').forEach(b => b.onclick = () => takePhoto(+b.dataset.ph));
@@ -768,12 +814,12 @@ function bindCount(){
   $('#cs').onclick = finishShelf;
   if(!document.querySelector('.sheetbg')) setTimeout(() => inp.focus({ preventScroll: true }), 40);
 }
-function addScan(raw){
+function addScan(raw, fromCam){
   raw = fixAzerty(raw); if(!raw || !C) return;
   if(parseShelf(raw)){ beep(false); toast('C’est une étiquette d’étagère. Touchez d’abord « Terminer ✔ ».'); return; }
   const code = aliasOf(raw);
   if(!/^\d{4,20}$/.test(code)){ beep(false); toast('Code illisible. Rescannez.'); return; }
-  if(scanDup(code)){ C.ignored = (C.ignored || 0) + 1; saveDraft(); return; }
+  if(!fromCam && scanDup(code)){ C.ignored = (C.ignored || 0) + 1; saveDraft(); return; }
   const sh = lblShared(code);
   if(sh) return lblAsk(sh, (c2, nm) => addCode(c2, nm));
   addCode(code);
@@ -786,6 +832,7 @@ function addCode(code, nm){
   if(i >= 0){ const it = C.items.splice(i, 1)[0]; it.count++; C.items.unshift(it); }
   else C.items.unshift({ barcode: code, name: nameOf(code) || nm || '', count: 1 });
   C.flash = true; beep(true); saveDraft(); render();
+  if(camIsOpen()) camOk('✓ ' + (nameOf(code) || nm || code));
 }
 // ✋ Avant d'envoyer : l'employé compte lui-même les articles de l'étagère et tape le total.
 // Il doit être égal au nombre scanné, sinon pas d'envoi (recompter, rescanner ou tout recommencer).
@@ -1551,16 +1598,274 @@ async function unkSave(i, decision, btn){
   } catch(e){ toast(/fetch|Network|Load failed/i.test(e.message) ? 'Pas de réseau. Réessayez.' : e.message); btn.disabled = false; btn.textContent = decision === 'save' ? 'Enregistrer' : 'Ignorer'; }
 }
 
+
+// ══════════════════════════════════════════════════════════════════
+//  🚚 ARRIVAGES + ➕ AJOUTER (14 déc. 2026) — réception en une seule étape.
+//  1) Les cartons arrivent → « ✓ Arrivage reçu » (un toucher) : chaque ligne du transfert
+//     passe « reçue » (POS RECEIVER saveTransfer) et le stock entre dans « Non placé ».
+//  2) Étagère par étagère : étiquette → ➕ Ajouter → scanner à l'aveugle ce qu'on pose →
+//     Terminé : Code GS placeItems déplace de « Non placé » vers cette zone.
+//  3) Carton vide → « ✔ Arrivage terminé » : ce qui a été posé est comparé à ce qui a été
+//     envoyé ; tout écart → Journal d'activité (POS RECEIVER) + 🚚 Arrivages (Admin).
+//  Pas de validation. Ce qui manque reste dans « Non placé » (visible dans Stock1981).
+// ══════════════════════════════════════════════════════════════════
+let A = lsj('es_add', null);            // étagère en cours { loc, zone, spot, items:[{barcode,name,n}], startedAt }
+let ARR = { at:0, busy:false, err:'', list: lsj('es_arr_list', null) };   // lignes de transfert (getTransfers)
+const ARR_SEEN_KEY = 'es_arr_seen';
+function arrMine(){ return lsj('es_arr', {}); }                            // { loc: { gid, from, lines, receivedAt, by, placed:{k:n}, extra:{k:{barcode,name,n}} } }
+function arrSave(o){ ls('es_arr', JSON.stringify(o)); }
+function arrActive(loc){ const o = arrMine()[loc]; return o && !o.doneAt ? o : null; }
+function arrGroups(){
+  const g = {};
+  (ARR.list || []).forEach(t => { const id = t.gid || t.id || t.grp || t.uid; (g[id] = g[id] || { id, from: t.from, to: t.to, by: t.by, ts: t.sentTs || t.ts || '', lines: [] }).lines.push(t); });
+  return Object.keys(g).map(k => g[k]);
+}
+function arrStatus(gr){
+  const st = gr.lines.map(l => l.status);
+  if(st.every(s => s === 'cancelled')) return 'cancelled';
+  if(st.some(s => s === 'transit')) return 'transit';
+  if(st.some(s => s === 'requested')) return 'requested';
+  if(gr.lines.some(l => l.arrDone)) return 'done';
+  return 'received';
+}
+function arrAge(iso){ const t = new Date(iso).getTime(); return isNaN(t) ? 0 : (Date.now() - t) / 3600000; }
+async function loadArr(force){
+  if(ARR.busy || (!force && Date.now() - ARR.at < 60000)) return;
+  const pos = posLink(); if(!pos.url) return;
+  ARR.busy = true;
+  try {
+    const r = await fetch(pos.url + (pos.url.includes('?') ? '&' : '?') + new URLSearchParams({ action:'getTransfers', key: pos.key }), { cache:'no-store' });
+    const d = await r.json();
+    if(d && Array.isArray(d.transfers)){
+      const lim = Date.now() - 21 * 864e5;
+      ARR.list = d.transfers.filter(t => { const tt = new Date(t.sentTs || t.ts || 0).getTime(); return !tt || tt > lim; });
+      ARR.err = ''; ls('es_arr_list', JSON.stringify(ARR.list));
+    } else ARR.err = (d && d.error) || 'réponse inattendue';
+  } catch(e){ ARR.err = 'réseau'; }
+  ARR.busy = false; ARR.at = Date.now();
+  if(V.s === 'home' || V.s === 'arrivages') render();
+}
+function arrIncoming(loc){
+  const mine = arrMine()[loc];
+  return arrGroups().filter(g => g.to === loc && arrStatus(g) === 'transit' && !(mine && mine.gid === g.id));
+}
+function arrHomeHTML(){
+  if(!user || isMaman()) return '';
+  const loc = curLoc(); let h = '';
+  setTimeout(() => loadArr(false), 0);
+  arrIncoming(loc).forEach(g => {
+    const n = g.lines.length;
+    h += `<button class="big" data-arrin="${esc(g.id)}" style="background:#c2410c"><span>🚚</span><div>Arrivage depuis ${esc(tfName(g.from))}<small>${n} produit(s) · envoyé par ${esc(g.by || '?')}${g.ts ? ' · ' + esc(new Date(g.ts).toLocaleString('fr-FR', { weekday:'short', hour:'2-digit', minute:'2-digit' })) : ''} — touchez quand les cartons sont là</small></div></button>`;
+  });
+  const a = arrActive(loc);
+  if(a){
+    h += `<div class="card" style="border:3px solid #c2410c"><b style="font-size:18px">📦 Arrivage à ranger · ${esc(tfName(a.from))}</b>
+      <div class="sub">Pour chaque étagère : scannez l’étiquette → ➕ Ajouter → scannez les articles que vous posez.</div>
+      <button class="go ok" id="arrshelf" style="margin-top:8px">📍 Scanner une étagère</button>
+      <button class="go" id="arrdone" style="background:#c2410c">✔ Arrivage terminé (carton vide)</button></div>`;
+  }
+  return h;
+}
+function bindArrHome(){
+  document.querySelectorAll('[data-arrin]').forEach(b => b.onclick = () => arrReceive(b.dataset.arrin));
+  const d = $('#arrdone'); if(d) d.onclick = arrFinish;
+  const sh = $('#arrshelf'); if(sh) sh.onclick = () => go({ s:'pick', loc: curLoc() });
+  const ad = document.querySelector('[data-act="arrivages"]'); if(ad) ad.onclick = () => { go({ s:'arrivages' }); loadArr(true); };
+}
+function arrReceive(gid){
+  const g = arrGroups().find(x => x.id === gid); if(!g) return;
+  const loc = curLoc();
+  if(arrActive(loc)){ toast('Terminez d’abord l’arrivage en cours (✔ Arrivage terminé).'); return; }
+  openSheet(`<h3>🚚 Les cartons sont arrivés ?</h3><div class="card" style="text-align:center;font-size:20px;font-weight:800">${esc(tfName(g.from))} → ${esc(tfName(g.to))}</div>
+    <div class="sub">Ensuite, rangez-les étagère par étagère avec ➕ Ajouter.</div>
+    <button class="go ok" id="arry" style="font-size:22px">✓ Arrivage reçu</button><button class="ghost" id="arrn">Pas encore</button>`, () => {
+    $('#arrn').onclick = closeSheet;
+    $('#arry').onclick = () => {
+      const now = new Date(), ms = now.getTime();
+      g.lines.forEach(t => {
+        if(t.status !== 'transit') return;
+        const rec = Object.assign({}, t); ['outApplied', 'inApplied'].forEach(k => delete rec[k]);
+        Object.assign(rec, { status:'received', qtyReceived: t.qty, receivedBy: user.name, receivedTs: now.toISOString(), zoneIn:'Non placé', arrMode:'ajouter', upd: ms });
+        QUEUE.push({ kind:'tf', t: { uid: t.uid, upd: ms, id: t.id || g.id, status:'received', from: t.from, to: t.to, barcode: String(t.barcode), name: t.name || '', qty: t.qty, qtyReceived: t.qty, by: t.by || '', receivedBy: user.name, date: t.date || frDate(now), json: JSON.stringify(rec) } });
+        t.status = 'received'; t.receivedBy = user.name; t.receivedTs = now.toISOString();
+      });
+      const o = arrMine();
+      o[loc] = { gid: g.id, from: g.from, receivedAt: now.toISOString(), by: user.name,
+        lines: g.lines.filter(t => t.status !== 'cancelled').map(t => ({ uid: t.uid, barcode: String(t.barcode), name: t.name || '', qty: Number(t.qty) || 0, t })), placed: {}, extra: {} };
+      arrSave(o); ls('es_arr_list', JSON.stringify(ARR.list));
+      QUEUE.push({ kind:'act', body: { store: storeLabel(loc), device: 'Empire Staff', employee: user.name, type: '🚚 Arrivage reçu', detail: g.id + ' · ' + tfName(g.from) + ' → ' + tfName(g.to) + ' · ' + g.lines.length + ' ligne(s)' } });
+      saveQueue(); closeSheet(); render(); flush();
+      toast('✓ Arrivage reçu. Rangez-le : étagère → ➕ Ajouter.');
+    };
+  });
+}
+// Ce qui est posé pendant un arrivage est compté pour cet arrivage.
+function arrNotePlaced(loc, items){
+  const o = arrMine(), a = o[loc]; if(!a || a.doneAt) return;
+  items.forEach(it => {
+    const k = bkey(it.barcode), inShip = a.lines.some(l => bkey(l.barcode) === k);
+    if(inShip) a.placed[k] = (a.placed[k] || 0) + it.n;
+    else { const e = a.extra[k] = a.extra[k] || { barcode: it.barcode, name: it.name || '', n: 0 }; e.n += it.n; }
+  });
+  arrSave(o);
+}
+function arrFinish(){
+  const loc = curLoc(), o = arrMine(), a = o[loc]; if(!a) return;
+  openSheet(`<h3>✔ Arrivage terminé ?</h3><div class="sub">Le carton est vide et tout est sur les étagères ?</div>
+    <button class="go ok" id="afy" style="font-size:22px">Oui, tout est rangé</button><button class="ghost" id="afn">Pas encore</button>`, () => {
+    $('#afn').onclick = closeSheet;
+    $('#afy').onclick = () => {
+      const now = new Date(), ms = now.getTime(), gaps = [];
+      a.lines.forEach(l => {
+        const k = bkey(l.barcode), sent = a.lines.filter(x => bkey(x.barcode) === k).reduce((s, x) => s + x.qty, 0);
+        if(a.lines.findIndex(x => bkey(x.barcode) === k) !== a.lines.indexOf(l)) return;   // une fois par produit
+        const put = a.placed[k] || 0;
+        if(put !== sent) gaps.push({ barcode: l.barcode, name: l.name, sent, put, d: put - sent });
+      });
+      Object.keys(a.extra).forEach(k => { const e = a.extra[k]; gaps.push({ barcode: e.barcode, name: e.name, sent: 0, put: e.n, d: e.n, extra: 1 }); });
+      // Chaque ligne du transfert garde ce qui a été posé + l'écart (pour 🚚 Arrivages).
+      a.lines.forEach(l => {
+        const k = bkey(l.barcode), gp = gaps.find(x => !x.extra && bkey(x.barcode) === k);
+        const rec = Object.assign({}, l.t); ['outApplied', 'inApplied'].forEach(x => delete rec[x]);
+        Object.assign(rec, { status:'received', qtyReceived: l.qty, receivedBy: a.by, receivedTs: a.receivedAt, zoneIn:'Non placé', arrMode:'ajouter',
+          arrDone: now.toISOString(), arrDoneBy: user.name, placedQty: a.placed[k] || 0, arrGap: gp ? gp.d : 0, upd: ms });
+        QUEUE.push({ kind:'tf', t: { uid: l.uid, upd: ms, id: l.t.id || a.gid, status:'received', from: l.t.from, to: l.t.to, barcode: String(l.barcode), name: l.name, qty: l.qty, qtyReceived: l.qty, by: l.t.by || '', receivedBy: a.by, date: l.t.date || frDate(now), json: JSON.stringify(rec) } });
+      });
+      if(gaps.length){
+        const g0 = a.extra && Object.keys(a.extra).length ? ' · hors arrivage : ' + Object.keys(a.extra).length : '';
+        QUEUE.push({ kind:'act', body: { store: storeLabel(loc), device: 'Empire Staff', employee: user.name, type: '⚠ Arrivage — écart',
+          detail: a.gid + ' · ' + gaps.slice(0, 8).map(x => (x.name || x.barcode) + ' : ' + (x.extra ? '+' + x.put + ' pas dans l’envoi' : 'envoyé ' + x.sent + ', posé ' + x.put)).join(' ; ') + g0 } });
+      } else QUEUE.push({ kind:'act', body: { store: storeLabel(loc), device: 'Empire Staff', employee: user.name, type: '✓ Arrivage rangé', detail: a.gid + ' · tout est posé' } });
+      const hist = lsj('es_arr_hist', []); hist.unshift({ gid: a.gid, loc, from: a.from, receivedAt: a.receivedAt, doneAt: now.toISOString(), by: user.name, gaps }); ls('es_arr_hist', JSON.stringify(hist.slice(0, 40)));
+      delete o[loc]; arrSave(o); saveQueue(); closeSheet(); render(); flush();
+      toast(gaps.length ? '✔ Arrivage terminé. 1981 est prévenu de ' + gaps.length + ' différence(s).' : '✔ Arrivage terminé. Merci !');
+    };
+  });
+}
+// ── ➕ Ajouter sur une étagère (à l'aveugle : pas de total, juste ✓ à chaque article) ──
+function saveAdd(){ ls('es_add', A ? JSON.stringify(A) : null); }
+function startAdd(sh){
+  if(A && A.items.length && !(A.loc === sh.loc && A.spot === sh.spot)){ toast('Une autre étagère n’est pas finie : touchez Terminé ✔ dessus d’abord.'); V = { s:'add' }; history.replaceState(V, ''); render(); return; }
+  if(!A || A.spot !== sh.spot || A.loc !== sh.loc) A = { loc: sh.loc, zone: sh.zone, spot: sh.spot, items: [], startedAt: new Date().toISOString() };
+  ls('es_loc', sh.loc); saveAdd();
+  V = { s:'add' }; history.replaceState(V, ''); render(); window.scrollTo(0, 0);
+}
+function addHTML(){
+  if(!A) return '<p class="sub">Aucune étagère en cours.</p>';
+  const ph = zonePhoto(A.loc, A.zone), arr = arrActive(A.loc);
+  let h = `<div class="card shelfhead">${ph ? `<img src="${esc(ph)}" alt="" onerror="this.remove()">` : ''}<div><b>${esc(A.zone)} · ${esc(spotLabel(A.loc, A.zone, A.spot))}</b><span class="sub">Scannez chaque article que vous posez. 1 scan = 1 article.${arr ? ' (arrivage depuis ' + esc(tfName(arr.from)) + ')' : ''}</span></div></div>
+    <div class="scanin"><input id="scan" inputmode="numeric" autocomplete="off" placeholder="Scannez un article"><button id="ok">OK</button><button class="cam" id="cam" aria-label="Appareil photo">📷</button></div>`;
+  if(A.last){
+    const src = imgOf(A.last.barcode);
+    h += `<div class="last ${A.flash ? 'flash' : ''}"><div class="pic">${imgTag(src, initials(A.last.name, A.last.barcode))}</div><div class="nm">${esc(A.last.name || 'Produit inconnu')}${A.last.warn ? `<br><small style="color:var(--bad)">${esc(A.last.warn)}</small>` : ''}</div><div class="n">✓</div></div>
+      <button class="ghost" id="addundo">↩ Retirer ce dernier article</button>`;
+  } else h += `<p class="sub" style="text-align:center;margin:28px 0">Scannez le premier article que vous posez sur l’étagère.</p>`;
+  return h;
+}
+function addTake(raw, fromCam){
+  raw = fixAzerty(raw); if(!raw || !A) return;
+  if(parseShelf(raw)){ beep(false); if(camIsOpen()) camOk('Étiquette : touchez d’abord Terminé ✔', true); else toast('C’est une étiquette d’étagère. Touchez d’abord « Terminé ✔ ».'); return; }
+  const code = aliasOf(raw);
+  if(!/^\d{4,20}$/.test(code)){ beep(false); if(camIsOpen()) camOk('Code illisible', true); else toast('Code illisible. Rescannez.'); return; }
+  if(!fromCam && scanDup(code)) return;
+  const k = bkey(code), arr0 = arrActive(A.loc), ln = arr0 ? arr0.lines.find(l => bkey(l.barcode) === k) : null, nm = nameOf(code) || (ln && ln.name) || '';
+  let it = A.items.find(x => bkey(x.barcode) === k);
+  if(!it){ it = { barcode: code, name: nm || '', n: 0 }; A.items.push(it); }
+  it.n++;
+  const arr = arrActive(A.loc);
+  const warn = arr && !arr.lines.some(l => bkey(l.barcode) === k) ? 'Pas dans l’arrivage : 1981 vérifiera' : (!nm ? 'Produit inconnu : 1981 vérifiera' : '');
+  A.last = { barcode: code, name: nm, warn }; A.flash = true;
+  beep(!warn); saveAdd(); render();
+  if(camIsOpen()) camOk((warn ? '⚠ ' : '✓ ') + (nm || code), !!warn);
+}
+function bindAdd(){
+  if(!A) return;
+  $('#foot').innerHTML = `<div class="foot"><button class="ghost" id="aq">Annuler</button><button class="go ok" id="as" ${A.items.length ? '' : 'disabled'}>Terminé ✔</button></div>`;
+  A.flash = false;
+  const inp = $('#scan');
+  inp.onkeydown = e => { if(e.key === 'Enter'){ e.preventDefault(); const v = inp.value; inp.value = ''; addTake(v); } };
+  $('#ok').onclick = () => { const v = inp.value; inp.value = ''; addTake(v); inp.focus({ preventScroll: true }); };
+  CAM_ROUTE = (code, fc) => addTake(code, fc);
+  $('#cam').onclick = () => openCamera(null, false, true);
+  const u = $('#addundo'); if(u) u.onclick = () => {
+    const k = bkey(A.last.barcode), it = A.items.find(x => bkey(x.barcode) === k);
+    if(it){ it.n--; if(it.n <= 0) A.items.splice(A.items.indexOf(it), 1); }
+    A.last = null; saveAdd(); render(); toast('↩ Retiré.');
+  };
+  $('#aq').onclick = () => openSheet(`<h3>Annuler cette étagère ?</h3><div class="sub">Rien n’est envoyé.</div><button class="go" id="aqy" style="background:var(--bad)">Oui, annuler</button><button class="ghost" id="aqn">Continuer</button>`, () => {
+    $('#aqn').onclick = closeSheet; $('#aqy').onclick = () => { A = null; saveAdd(); closeSheet(); go({ s:'pick' }); };
+  });
+  $('#as').onclick = addSend;
+  if(!camIsOpen()) setTimeout(() => inp.focus({ preventScroll: true }), 50);
+}
+function addSend(){
+  if(!A || !A.items.length) return;
+  const items = A.items.map((it, i) => ({ opId: rid('ad') + i, barcode: String(it.barcode), name: it.name || '', qty: it.n, toZone: A.zone, spot: A.spot }));
+  QUEUE.push({ kind:'place', by: user.name, hash: user.hash, body: { location: A.loc, at: new Date().toISOString(), source: 'Empire Staff ➕ Ajouter', items } });
+  arrNotePlaced(A.loc, A.items);
+  const done = A; A = null; saveAdd(); saveQueue(); flush();
+  toast('✔ ' + done.zone + ' rempli. Étagère suivante : scannez son étiquette.');
+  V = { s:'pick', loc: done.loc }; history.replaceState(V, ''); render(); window.scrollTo(0, 0);
+}
+// ── 🚚 Arrivages (Admin) : tout ce qui bouge, et les écarts ──
+function arrRows(){
+  return arrGroups().map(g => {
+    const st = arrStatus(g), sent = g.lines.reduce((s, l) => s + (Number(l.qty) || 0), 0);
+    const rcv = g.lines.find(l => l.receivedTs), done = g.lines.find(l => l.arrDone);
+    const gaps = g.lines.filter(l => Number(l.arrGap));
+    let alert = '';
+    if(st === 'transit' && arrAge(g.ts) > 24) alert = 'En route depuis plus de 24 h';
+    else if(st === 'received' && rcv && rcv.arrMode === 'ajouter' && arrAge(rcv.receivedTs) > 48) alert = 'Reçu il y a plus de 48 h, pas encore rangé';
+    else if(st === 'done' && gaps.length) alert = gaps.length + ' produit(s) avec écart';
+    return { g, st, sent, rcv, done, gaps, alert };
+  }).sort((a, b) => String(b.g.ts).localeCompare(String(a.g.ts)));
+}
+function arrAlertCount(){ const seen = lsj(ARR_SEEN_KEY, {}); return arrRows().filter(r => r.alert && !seen[r.g.id + '|' + r.alert]).length; }
+function arrAdminHTML(){
+  if(!ARR.list) return `<p class="sub" style="text-align:center;margin:30px 0">${ARR.busy ? '⏳ Chargement…' : ARR.err ? 'Pas de réponse de la caisse (' + esc(ARR.err) + ').' : '⏳'}</p>`;
+  const seen = lsj(ARR_SEEN_KEY, {}), rows = arrRows();
+  if(!rows.length) return '<p class="sub" style="text-align:center;margin:30px 0">Aucun transfert ces 3 dernières semaines.</p>';
+  const lbl = { transit:'🚚 En route', received:'📦 Reçu, à ranger', done:'✔ Rangé', requested:'📋 Demandé', cancelled:'✕ Annulé' };
+  return rows.map(r => {
+    const g = r.g, warn = r.alert && !seen[g.id + '|' + r.alert];
+    let h = `<div class="card" style="${warn ? 'border:3px solid var(--bad)' : ''}"><b>${esc(tfName(g.from))} → ${esc(tfName(g.to))}</b> <span class="sub">${esc(g.id)}</span>
+      <div class="sub">${lbl[r.st] || r.st} · ${r.sent} article(s) · envoyé par ${esc(g.by || '?')}${g.ts ? ' le ' + esc(new Date(g.ts).toLocaleString('fr-FR', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' })) : ''}${r.rcv ? ' · reçu par ' + esc(r.rcv.receivedBy || '?') : ''}${r.done ? ' · rangé par ' + esc(r.done.arrDoneBy || '?') : ''}</div>`;
+    if(r.alert) h += `<div class="notice ${warn ? 'bad' : ''}" style="margin:6px 0">⚠ ${esc(r.alert)}</div>`;
+    if(r.gaps.length) h += r.gaps.map(l => `<div class="row"><span class="th">${imgTag(imgOf(l.barcode), initials(l.name, l.barcode))}</span><div class="nm">${esc(l.name || l.barcode)}<small>envoyé ${Number(l.qty) || 0} · posé ${Number(l.placedQty) || 0}</small></div><b style="color:var(--bad)">${Number(l.arrGap) > 0 ? '+' : ''}${Number(l.arrGap)}</b></div>`).join('');
+    if(warn) h += `<button class="ghost" data-arrseen="${esc(g.id + '|' + r.alert)}">✔ Vu</button>`;
+    return h + `</div>`;
+  }).join('') + `<p class="sub">Ce qui manque à l’arrivée reste dans « Non placé » (Stock1981). Le détail est aussi dans le Journal d’activité de la caisse.</p>`;
+}
+function bindArrAdmin(){
+  document.querySelectorAll('[data-arrseen]').forEach(b => b.onclick = () => { const s = lsj(ARR_SEEN_KEY, {}); s[b.dataset.arrseen] = new Date().toISOString(); ls(ARR_SEEN_KEY, JSON.stringify(s)); render(); });
+}
+
 // ── appareil photo (BarcodeDetector, sinon ZXing) ───────
 let camStream = null, camTimer = null, zxReader = null;
-async function openCamera(onCode, once){
-  const box = document.createElement('div'); box.className = 'camwrap'; box.id = 'camw';
-  box.innerHTML = '<video playsinline muted></video><div class="frame"></div><div class="ui"><span id="camtxt">Visez le code-barres</span><button id="camx">Terminé</button></div>';
+// 14 déc. 2026 — 📷 en continu : la caméra reste ouverte en haut de l'écran (38 %), l'écran de
+// travail reste visible dessous. Chaque lecture = petit ✓ vert + bip, rien à toucher entre deux
+// articles. Un code compte de nouveau seulement après être sorti du cadre (≥ 0,9 s sans le voir) :
+// un article tenu devant la caméra ne compte qu'une fois. En mode « route », le code va à l'écran
+// en cours (étagère → Ajouter / Compter → étagère suivante) sans refermer la caméra.
+let CAM_ROUTE = null, camRouted = false;
+function camOk(txt, bad){
+  const c = $('#camok'), f = document.querySelector('#camw .frame');
+  if(c){ c.textContent = txt; c.className = 'camok on' + (bad ? ' bad' : ''); clearTimeout(c._t); c._t = setTimeout(() => { c.className = 'camok'; }, 1300); }
+  if(f && !bad){ f.classList.add('hit'); clearTimeout(f._t); f._t = setTimeout(() => f.classList.remove('hit'), 350); }
+}
+function camIsOpen(){ return !!$('#camw'); }
+async function openCamera(onCode, once, route){
+  if(camIsOpen()) closeCamera(true);
+  camRouted = !!route;
+  const box = document.createElement('div'); box.className = 'camwrap' + (route ? ' dock' : ''); box.id = 'camw';
+  box.innerHTML = '<video playsinline muted></video><div class="frame"></div><div class="camok" id="camok"></div><div class="ui"><span id="camtxt">Visez le code-barres</span><button id="camx">Fermer 📷</button></div>';
   document.body.appendChild(box);
-  $('#camx').onclick = closeCamera;
+  if(route) document.body.classList.add('camdock');
+  $('#camx').onclick = () => closeCamera();
   const video = box.querySelector('video');
-  let last = '', lastAt = 0;
-  const hit = code => { const now = Date.now(); if(code === last && now - lastAt < 1800) return; last = code; lastAt = now;
+  const seen = {};
+  const hit = code => { const now = Date.now(), prev = seen[code]; seen[code] = now; if(prev && now - prev < 900) return;
+    if(route){ if(CAM_ROUTE) CAM_ROUTE(code, true); return; }
     if(once){ closeCamera(); onCode(code); return; }
     if(onCode){ onCode(code); const t2 = $('#camtxt'); if(t2) t2.textContent = '✔ ' + (nameOf(code) || code) + ' — suivant'; return; }
     addScan(code); const t = $('#camtxt'); if(t) t.textContent = '✔ ' + (nameOf(code) || code) + ' — suivant'; };
@@ -1577,12 +1882,13 @@ async function openCamera(onCode, once){
     }
   } catch(e){ const t = $('#camtxt'); if(t) t.textContent = 'Appareil photo indisponible. Autorisez la caméra pour ce site.'; }
 }
-function closeCamera(){
+function closeCamera(quiet){
   clearInterval(camTimer); camTimer = null;
   try { if(zxReader) zxReader.reset(); } catch(e){} zxReader = null;
   if(camStream){ camStream.getTracks().forEach(t => t.stop()); camStream = null; }
   const b = $('#camw'); if(b) b.remove();
-  render();
+  document.body.classList.remove('camdock'); camRouted = false;
+  if(!quiet) render();
 }
 
 // ── petits outils ───────────────────────────────────────
