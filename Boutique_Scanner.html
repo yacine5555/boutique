@@ -7835,6 +7835,17 @@ function renderSalesDash(){
 //  code; they are only MOVED into a tab pane, by matching their title.
 //  Settings cards are collapsible (one line until opened).
 // ══════════════════════════════════════════
+// 🧹 NETTOYAGE (15 déc. 2026) — ce qui n'est plus utile est CACHÉ, pas supprimé : enlever une
+// ligne ici le fait revenir. Le code sera supprimé après un mois sans problème.
+const HIDE_TILES = ['ouOpen()', 'rgOpen()', 'reorgStart()'];          // 🔎 Où est-il ? (→ Empire Staff), 📍 À ranger (→ ➕ Ajouter), 🔄 Réorganisation (fini)
+const HIDE_TABS = ['dates'];                                         // 📅 Dates en haut de la caisse
+const HIDE_CARDS = [/ventes papier \(5 et 9 déc/, /Codes maison/, /Réorganisation — articles scannés/, /Export for Inventory/];   // travaux finis
+(function(){
+  try {
+    const css = HIDE_TILES.map(f => '.pos-tile[onclick="' + f + '"]').concat(HIDE_TABS.map(t => '#tab-' + t + '-btn')).join(',') + '{display:none!important}';
+    const st = document.createElement('style'); st.id = 'hide-cfg'; st.textContent = css; document.head.appendChild(st);
+  } catch(e){}
+})();
 const ADMIN_TABS = [['today', "Aujourd'hui"], ['ventes', 'Ventes'], ['caisse', 'Caisse'], ['prix', 'Prix & stock'], ['reglages', 'Réglages'], ['journal', 'Journal']];
 const ADMIN_CARD_TAB = [
   [/Tableau de bord des ventes/, 'today', 0.5, 'wide'],
@@ -7852,7 +7863,7 @@ const ADMIN_CARD_TAB = [
   [/Export for Inventory/, 'prix', 5, 'collapsible'], [/Scan Log/, 'prix', 6], [/Transfer Log/, 'prix', 7], [/Unmatched/, 'prix', 8],
   [/État de la synchro/, 'reglages', 1], [/Sales Sync/, 'reglages', 2, 'collapsible'], [/Product Sync/, 'reglages', 3, 'collapsible'],
   [/Daily Email/, 'reglages', 4, 'collapsible'], [/Infos Boutique/, 'reglages', 5, 'collapsible'], [/Livreurs/, 'reglages', 6, 'collapsible'],
-  [/PIN prix/, 'reglages', 7, 'collapsible'], [/Admin PIN/, 'reglages', 8, 'collapsible'], [/Employees/, 'reglages', 9, 'collapsible'],
+  [/Ajouter un appareil/, 'reglages', 6.5, 'collapsible'], [/PIN prix/, 'reglages', 7, 'collapsible'], [/Admin PIN/, 'reglages', 8, 'collapsible'], [/Employees/, 'reglages', 9, 'collapsible'],
   [/Journal d'activité/, 'journal', 1, 'wide']
 ];
 let _adminTabsBuilt = false;
@@ -7871,6 +7882,7 @@ function buildAdminTabs(){
   cards.forEach(el => {
     const tEl = el.querySelector('.admin-card-title, .log-toolbar-title');
     const title = tEl ? tEl.textContent.trim() : '';
+    if(HIDE_CARDS.some(r => r.test(title))){ el.style.display = 'none'; return; }
     const m = ADMIN_CARD_TAB.find(r => r[0].test(title));
     const tab = m ? m[1] : 'autres';
     if(m && m[3]){
