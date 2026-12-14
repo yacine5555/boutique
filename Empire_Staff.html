@@ -301,7 +301,7 @@ const REFILL_PEOPLE = { 'Store 2': ['yacine', 'boly'], 'Store 1': ['amadou'] };
 const REFILL_HOUR = 19;
 let RF = lsj('es_refill', null);       // brouillon { day, loc, zone, lines:[{zone, drawer, barcode, name, qty}], empty:[{zone, drawer}] }
 let RFD = { data: null, busy: false, err: '' };
-// 📦 Remplir les tiroirs (mer. + dim.)
+// 📦 Remplir les tiroirs (Balkuy mer. + dim., Ouaga 2000 lun. + jeu.)
 let FL = { data: null, busy: false, err: '', edit: {}, sent: false };
 let FLD = lsj('es_fill', null);       // brouillon { id, loc, lines:[{drawer, zone, barcode, name, qty}] } = ce qui est scanné dans les tiroirs  // ventes envoyées (les 200 dernières) pour « Aujourd'hui »                      // 🙋 On ne l'a pas du tout
 let DM = { days:90, list:null, err:'', busy:false };           // 🙋 Demandes des clients (responsable)
@@ -600,7 +600,11 @@ function mamanHomeHTML(){
 // ══════════════════════════════════════════════════════════════════
 const FILL_PEOPLE = ['yacine', 'amadou'];
 function isFillPerson(){ const n = user ? user.name.toLowerCase() : ''; return FILL_PEOPLE.some(p => n === p || n.startsWith(p + ' ')); }
-function fillDay(){ return [0, 3].indexOf(new Date().getDay()) !== -1; }
+// Jours de remplissage des tiroirs, par magasin (0 = dimanche … 6 = samedi)
+const FILL_DAYS = { 'Store 1': [0, 3], 'Store 2': [1, 4] };
+const FILL_DAYS_TXT = { 'Store 1': 'mercredi / dimanche', 'Store 2': 'lundi / jeudi' };
+function fillDay(loc){ return (FILL_DAYS[loc || curLoc()] || []).indexOf(new Date().getDay()) !== -1; }
+function fillDaysTxt(loc){ return FILL_DAYS_TXT[loc || curLoc()] || ''; }
 function dayMark(kind){ const d = lsj('es_day', {}); if(d.day !== todayStr()) { d.day = todayStr(); d.done = {}; } d.done = d.done || {};
   d.done[(user ? user.name.toLowerCase() : '') + '|' + curLoc() + '|' + kind] = new Date().toISOString(); ls('es_day', JSON.stringify(d)); }
 function dayDone(kind){ const d = lsj('es_day', {}); return d.day === todayStr() && !!(d.done || {})[(user ? user.name.toLowerCase() : '') + '|' + curLoc() + '|' + kind]; }
@@ -614,7 +618,7 @@ function dayTasks(){
   const ck = myChecks(); if(ck.length) t.push({ k:'verifs', ic:'🔍', l:'Produits à vérifier', sub: ck.reduce((a, c) => a + c.products.length, 0) + ' produit(s)', done: false });
   if(loc !== 'Warehouse' && refillMine()){ const dn = dayDone('refill'); t.push({ k:'refill', ic:'🌙', l:'Réassort du soir', sub: dn ? 'Envoyé' : refillTime() ? 'C’est l’heure : remplir les rayons' : 'À partir de ' + REFILL_HOUR + ' h', done: dn, later: !refillTime() && !dn }); }
   if(rsDay() && (isFillPerson() || isAdmin())){ const dn = dayDone('reassort'); t.push({ k:'reassort', ic:'🚚', l:'Réassort Ouaga 2000', sub: dn ? 'Envoyé' : 'Aujourd’hui (lundi / jeudi) : préparer et envoyer', done: dn }); }
-  if(loc !== 'Warehouse' && fillDay() && isFillPerson()){ const dn = dayDone('fill'); t.push({ k:'fill', ic:'📦', l:'Remplir les tiroirs', sub: dn ? 'Fait' : 'Aujourd’hui (mercredi / dimanche)', done: dn }); }
+  if(loc !== 'Warehouse' && fillDay(loc) && isFillPerson()){ const dn = dayDone('fill'); t.push({ k:'fill', ic:'📦', l:'Remplir les tiroirs', sub: dn ? 'Fait' : 'Aujourd’hui (' + fillDaysTxt(loc) + ')', done: dn }); }
   return t;
 }
 function dayHTML(){
@@ -674,7 +678,7 @@ function homeHTML(){
   }
   // 📦 remplir les tiroirs : 1981, sa mère, Amadou (et les responsables)
   if(curLoc() !== 'Warehouse' && (canRequest() || FILL_PEOPLE.some(p => user && (user.name.toLowerCase() === p || user.name.toLowerCase().startsWith(p + ' ')))))
-    h += `<button class="big ${[0, 3].indexOf(new Date().getDay()) !== -1 ? 'night' : 'alt'}" data-act="fill"><span>📦</span><div>Remplir les tiroirs<small>${[0, 3].indexOf(new Date().getDay()) !== -1 ? 'C’est aujourd’hui (mercredi / dimanche)' : 'Mercredi et dimanche, depuis l’entrepôt'}</small></div></button>`;
+    h += `<button class="big ${fillDay() ? 'night' : 'alt'}" data-act="fill"><span>📦</span><div>Remplir les tiroirs<small>${fillDay() ? 'C’est aujourd’hui (' + fillDaysTxt() + ')' : fillDaysTxt().replace(/^./, c => c.toUpperCase()).replace(' / ', ' et ') + ', depuis l’entrepôt'}</small></div></button>`;
   if(canRequest()) h += `<div class="sect">Responsable</div><button class="big alt" data-act="demander"><span>📋</span><div>Demander un comptage<small>Une zone ou une étagère, pour aujourd’hui</small></div></button>`
     + (refillTime() ? '' : `<button class="big alt" data-act="refill"><span>🌙</span><div>Réassort du soir<small>Visible par tous à partir de ${REFILL_HOUR} h</small></div></button>`)
     + `<button class="big alt" data-act="demandes"><span>🙋</span><div>Demandes des clients<small>Les plus demandés d’abord : quoi commander</small></div></button>`;
@@ -814,7 +818,7 @@ function countHTML(){
   // Total d'articles caché : l'employé le compte lui-même à la fin (vérification).
   h += `<div class="sect">${C.items.length} produit(s) scanné(s)</div>`;
   h += C.items.length ? `<div class="card" style="padding:4px 8px">` + C.items.map((it, i) => { const src = picOf(it); return `<div class="row"><span class="th">${imgTag(src, initials(it.name, it.barcode))}</span><div class="nm">${esc(it.name || 'Produit inconnu')}<small>${esc(it.barcode)}</small>${!src ? `<button class="photo-btn" data-ph="${i}">📷 Photo</button>` : ''}</div><div class="qty"><button data-dec="${i}" aria-label="Moins">−</button><b>${it.count}</b><button data-inc="${i}" aria-label="Plus">+</button></div></div>`; }).join('') + `</div>`
-    : `<p class="sub" style="text-align:center;margin:28px 0">Scannez le premier article de l’étagère.<br>N’oubliez pas le tiroir s’il y en a un.</p>`;
+    : `<p class="sub" style="text-align:center;margin:28px 0">${/-T\d+$/i.test(C.spot || '') ? 'Scannez le premier article du tiroir.' : 'Scannez le premier article de l’étagère.<br>Le tiroir se compte à part.'}</p>`;
   return h;
 }
 function bindCount(){
@@ -866,7 +870,7 @@ function finishShelf(){
   const n = C.items.reduce((a, i) => a + i.count, 0);
   openSheet(`<h3>✋ Comptez avec vos yeux</h3>
     <div class="sub">${esc(C.zone)} · ${esc(spotLabel(C.loc, C.zone, C.spot))}</div>
-    <div class="card" style="margin-top:10px;font-size:18px;font-weight:700">Combien d’articles y a-t-il sur cette étagère${C.check ? ' (seulement les produits à vérifier)' : ''} ? Tiroir compris.</div>
+    <div class="card" style="margin-top:10px;font-size:18px;font-weight:700">Combien d’articles y a-t-il sur cette étagère${C.check ? ' (seulement les produits à vérifier)' : ''} ?</div>
     <input id="tq" type="text" inputmode="none" data-pad autocomplete="off" placeholder="Nombre d’articles" style="width:100%;font-size:30px;font-weight:800;text-align:center;padding:14px;margin:10px 0;box-sizing:border-box">
     <button class="go ok" id="t1" style="font-size:22px">Valider</button><button class="ghost" id="t0">Revenir au comptage</button>`, () => {
     const inp = $('#tq');
@@ -904,7 +908,6 @@ function sendShelf(){
     <div class="sub">${esc(locName(C.loc))} · ${esc(C.zone)} · ${esc(spotLabel(C.loc, C.zone, C.spot))}</div>
     <div class="card" style="margin-top:10px;font-size:20px;font-weight:800;text-align:center">${C.items.length} produit(s) · ${fmt(n)} article(s)</div>
     ${noPic ? `<div class="notice warn">${noPic} produit(s) sans photo. Vous pouvez revenir prendre la photo.</div>` : ''}
-    <div class="sub">Vous avez bien compté le tiroir aussi ?</div>
     <button class="go ok" id="s1">Oui, envoyer</button><button class="ghost" id="s0">Revenir au comptage</button>`, () => {
     $('#s0').onclick = closeSheet;
     $('#s1').onclick = () => {
@@ -2610,7 +2613,7 @@ function bindRq(){
 
 
 
-// ══ 📦 REMPLIR LES TIROIRS (mer. + dim.) ════════════════════════════════
+// ══ 📦 REMPLIR LES TIROIRS (Balkuy mer. + dim., Ouaga 2000 lun. + jeu.) ════════════════════════════════
 // 1. La liste : pour chaque tiroir, ce qui manque pour revenir à son niveau normal
 //    (le dernier comptage), tiroirs vides d'abord, avec le stock de l'entrepôt.
 //    1981 ajuste les quantités et valide.
@@ -2672,7 +2675,7 @@ function flHTML(){
     h += dr.items.map(it => {
       const key = dr.spot + '|' + bkey(it.barcode), q = flQtyOf(key);
       const warn = it.warehouse < it.need ? `<div class="loc" style="color:${it.warehouse ? 'var(--warn)' : 'var(--bad)'}">${it.warehouse ? 'Entrepôt : seulement ' + it.warehouse : 'Plus à l’entrepôt → à racheter'}</div>` : `<div class="loc">Entrepôt : ${it.warehouse}</div>`;
-      return flCard(it.name || nameOf(it.barcode) || it.barcode, it.barcode, `<div class="loc">Tiroir : ${it.now} / ${it.normal} normalement</div>` + warn,
+      return flCard(it.name || nameOf(it.barcode) || it.barcode, it.barcode, `<div class="loc">Tiroir : ${it.now} / ${it.normal} normalement${it.sold ? ' · vendu ' + it.sold + ' depuis le dernier remplissage' : ''}</div>` + warn,
         admin ? `<div class="qty" style="flex-direction:column;gap:4px"><button data-fq="${esc(key)}|1" aria-label="Plus">+</button><b>${q}</b><button data-fq="${esc(key)}|-1" aria-label="Moins">−</button></div>` : String(q), q ? '' : 'done');
     }).join('');
   });
