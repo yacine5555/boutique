@@ -7837,7 +7837,7 @@ function renderSalesDash(){
 // ══════════════════════════════════════════
 // 🧹 NETTOYAGE (15 déc. 2026) — ce qui n'est plus utile est CACHÉ, pas supprimé : enlever une
 // ligne ici le fait revenir. Le code sera supprimé après un mois sans problème.
-const HIDE_TILES = ['ouOpen()', 'rgOpen()', 'reorgStart()'];          // 🔎 Où est-il ? (→ Empire Staff), 📍 À ranger (→ ➕ Ajouter), 🔄 Réorganisation (fini)
+const HIDE_TILES = ['rgOpen()', 'reorgStart()'];                     // 📍 À ranger (→ ➕ Ajouter), 🔄 Réorganisation (fini) — ajouter 'ouOpen()' pour cacher 🔎 Où est-il ?
 const HIDE_TABS = ['dates'];                                         // 📅 Dates en haut de la caisse
 const HIDE_CARDS = [/ventes papier \(5 et 9 déc/, /Codes maison/, /Réorganisation — articles scannés/, /Export for Inventory/];   // travaux finis
 (function(){
