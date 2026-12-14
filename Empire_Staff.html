@@ -554,8 +554,9 @@ function render(){
   else if(V.s === 'demander'){ t.innerHTML = '📋 Demander un comptage<small>Le personnel le voit en se connectant</small>'; m.innerHTML = rqHTML(); bindRq(); }
   else if(V.s === 'inconnus'){ t.innerHTML = '🆕 Produits inconnus<small>Scannés par le personnel</small>'; m.innerHTML = unkHTML(); bindUnk(); }
   else if(V.s === 'add'){ t.innerHTML = A ? '➕ ' + esc(A.zone) + ' · ' + esc(spotLabel(A.loc, A.zone, A.spot)) + '<small>' + esc(locName(A.loc)) + ' · ajouter</small>' : 'Ajouter'; m.innerHTML = addHTML(); bindAdd(); }
+  else if(V.s === 'reassort'){ t.innerHTML = '🚚 Réassort Ouaga 2000<small>' + (RS.prep ? 'Préparer : scannez dans le carton' : 'Lundi et jeudi · d’après les ventes') + '</small>'; m.innerHTML = rsHTML(); bindRs(); }
   else if(V.s === 'arrivages'){ t.innerHTML = '🚚 Arrivages<small>Envoyés, reçus, rangés — écarts</small>'; m.innerHTML = arrAdminHTML(); bindArrAdmin(); }
-  if(camRouted && ['pick', 'add', 'count'].indexOf(V.s) === -1){ CAM_ROUTE = null; closeCamera(true); }
+  if(camRouted && ['pick', 'add', 'count', 'reassort'].indexOf(V.s) === -1){ CAM_ROUTE = null; closeCamera(true); }
 }
 function isAdmin(){ return user && user.role === 'Admin'; }
 function isMaman(){ return user && user.role === 'Maman'; }
@@ -593,6 +594,7 @@ function dayTasks(){
   const rq = myRequests(); if(rq.length) t.push({ k:'req', ic:'📋', l:'Comptages demandés', sub: rq.map(r => r.zone).join(', '), done: false });
   const ck = myChecks(); if(ck.length) t.push({ k:'verifs', ic:'🔍', l:'Produits à vérifier', sub: ck.reduce((a, c) => a + c.products.length, 0) + ' produit(s)', done: false });
   if(loc !== 'Warehouse' && refillMine()){ const dn = dayDone('refill'); t.push({ k:'refill', ic:'🌙', l:'Réassort du soir', sub: dn ? 'Envoyé' : refillTime() ? 'C’est l’heure : remplir les rayons' : 'À partir de ' + REFILL_HOUR + ' h', done: dn, later: !refillTime() && !dn }); }
+  if(rsDay() && (isFillPerson() || isAdmin())){ const dn = dayDone('reassort'); t.push({ k:'reassort', ic:'🚚', l:'Réassort Ouaga 2000', sub: dn ? 'Envoyé' : 'Aujourd’hui (lundi / jeudi) : préparer et envoyer', done: dn }); }
   if(loc !== 'Warehouse' && fillDay() && isFillPerson()){ const dn = dayDone('fill'); t.push({ k:'fill', ic:'📦', l:'Remplir les tiroirs', sub: dn ? 'Fait' : 'Aujourd’hui (mercredi / dimanche)', done: dn }); }
   return t;
 }
@@ -609,7 +611,7 @@ function bindDay(){
     if(k === 'mots'){ const m = document.querySelector('.motb'); if(m) m.scrollIntoView({ behavior:'smooth', block:'center' }); return; }
     if(k === 'morning'){ const z = morningZones(loc).find(q => !q.done); if(z) openZone(loc, z.c, { morning: 1 }); else toast('✓ Comptage du matin fait.'); return; }
     if(k === 'req'){ const r = myRequests()[0]; if(r) openReq(r.id); return; }
-    const sel = { verifs:'[data-act="verifs"]', refill:'[data-act="refill"]', fill:'[data-act="fill"]' }[k];
+    const sel = { verifs:'[data-act="verifs"]', refill:'[data-act="refill"]', fill:'[data-act="fill"]', reassort:'[data-act="reassort"]' }[k];
     const btn = sel && document.querySelector(sel);
     if(btn) btn.click(); else if(k === 'refill') toast('Le réassort s’ouvre à ' + REFILL_HOUR + ' h.');
   });
@@ -620,7 +622,7 @@ function homeHTML(){
   if(isMaman()) return mamanHomeHTML();
   let h = storeSwitch() + dayHTML() + motBanners();
   if(!online) h += `<div class="notice warn">Pas de réseau : vous pouvez compter quand même. Tout part dès que le réseau revient.</div>`;
-  h += arrHomeHTML();
+  h += arrHomeHTML() + rsHomeHTML();
   if(C && (C.items.length || C.spot)) h += `<button class="big okc" data-act="resume"><span>⏯</span><div>Reprendre ${esc(C.zone)}<small>${esc(spotLabel(C.loc, C.zone, C.spot))} · ${C.items.length} produit(s) déjà scanné(s)</small></div></button>`;
   // 🌅 comptage du matin
   const mz = morningZones(curLoc());
@@ -683,6 +685,7 @@ function bindHome(){
   const pr = document.querySelector('[data-act="precision"]'); if(pr) pr.onclick = () => { go({ s:'precision' }); loadAcc(7); };
   const un = document.querySelector('[data-act="inconnus"]'); if(un) un.onclick = () => { go({ s:'inconnus' }); loadUnk(); };
   bindStoreSwitch(); bindDay(); bindArrHome();
+  const rsb = document.querySelector('[data-act="reassort"]'); if(rsb) rsb.onclick = openReassort;
   document.querySelectorAll('[data-rq]').forEach(b => b.onclick = () => openReq(b.dataset.rq));
   document.querySelectorAll('[data-mz]').forEach(b => b.onclick = () => openZone(curLoc(), b.dataset.mz, { morning: 1 }));
   const lk = document.querySelector('[data-act="lookup"]'); if(lk) lk.onclick = () => { LK = { bc:'', qty:1, busy:false, res:null, err:'' }; go({ s:'lookup' }); };
@@ -1838,6 +1841,162 @@ function arrAdminHTML(){
 }
 function bindArrAdmin(){
   document.querySelectorAll('[data-arrseen]').forEach(b => b.onclick = () => { const s = lsj(ARR_SEEN_KEY, {}); s[b.dataset.arrseen] = new Date().toISOString(); ls(ARR_SEEN_KEY, JSON.stringify(s)); render(); });
+}
+
+
+// ══════════════════════════════════════════════════════════════════
+//  🚚 RÉASSORT OUAGA 2000 — lundi et jeudi (14 déc. 2026). Pour 1981 et Amadou, à Balkuy.
+//  La liste se fait toute seule : ce que Ouaga 2000 a vendu depuis le dernier réassort
+//  (Code GS getSorties) + 💡 suggestions (bien vendus sur 30 j, rayon presque vide).
+//  Quantité déjà remplie (−/+). Source : Entrepôt, sinon magasin Balkuy ; rien nulle part =
+//  « À racheter ». Préparer : scanner chaque article dans le carton (✓ / buzz si en trop ou
+//  pas dans la liste), puis Envoyer → transfert « en route » vers Ouaga 2000 (comme 📦 Transfert),
+//  reçu là-bas avec 🚚 Arrivage reçu → ➕ Ajouter. Brouillon gardé sur le téléphone (es_rs).
+// ══════════════════════════════════════════════════════════════════
+const RS_TO = 'Store 2';
+let RS = Object.assign({ busy:false, err:'', data:null, prep:false }, lsj('es_rs', {}));
+function rsSave(){ ls('es_rs', JSON.stringify({ day: RS.day, since: RS.since, lines: RS.lines, prep: RS.prep })); }
+function rsDay(){ return [1, 4].indexOf(new Date().getDay()) !== -1; }
+function rsMine(){ return isAdmin() || isFillPerson(); }
+function rsHomeHTML(){
+  if(!user || !rsMine()) return '';
+  const today = rsDay(), draft = RS.lines && RS.lines.length && RS.day === todayStr();
+  return `<button class="big ${today ? 'night' : 'alt'}" data-act="reassort"><span>🚚</span><div>Réassort Ouaga 2000${draft ? ' · en cours' : ''}<small>${today ? 'C’est aujourd’hui (lundi / jeudi) : la liste est prête' : 'Lundi et jeudi, d’après les ventes de Ouaga 2000'}</small></div></button>`;
+}
+function openReassort(){
+  if(!(RS.lines && RS.lines.length && RS.day === todayStr())){ RS.lines = null; RS.prep = false; }
+  go({ s:'reassort' }); rsLoad();
+}
+function rsStock(d){
+  const by = {};
+  Object.keys((d && d.zones) || {}).forEach(z => (d.zones[z].items || []).forEach(it => { const k = bkey(it.barcode); if(!k) return; by[k] = (by[k] || 0) + (Number(it.qty) || 0); }));
+  return by;
+}
+async function rsLoad(){
+  RS.busy = true; RS.err = ''; render();
+  try {
+    try { await loadArr(true); } catch(e){}
+    // Depuis le dernier envoi vers Ouaga 2000 (au plus 7 jours ; sinon 4 jours).
+    let since = Date.now() - 4 * 864e5;
+    const last = arrGroups().filter(g => g.to === RS_TO && (g.from === 'Warehouse' || g.from === 'Store 1') && arrStatus(g) !== 'cancelled')
+      .map(g => new Date(g.ts).getTime()).filter(t => !isNaN(t)).sort((a, b) => b - a)[0];
+    if(last) since = Math.max(last, Date.now() - 7 * 864e5);
+    const [so, s2, wh, s1] = await Promise.all([api({ action:'getSorties', location: RS_TO, days: 30 }), api({ action:'getZoneStock', location: RS_TO }), api({ action:'getZoneStock', location: 'Warehouse' }), api({ action:'getZoneStock', location: 'Store 1' })]);
+    if(!so || !so.success || !Array.isArray(so.sales)) throw new Error((so && so.error) || 'Ventes de Ouaga 2000 indisponibles');
+    const st2 = rsStock(s2), stw = rsStock(wh), st1 = rsStock(s1);
+    const P = {};
+    so.sales.forEach(r => { const k = r[0]; if(!k) return; const p = P[k] = P[k] || { k, barcode: String(r[1] || k), name: r[4] || '', since: 0, d30: 0 };
+      p.d30 += Number(r[2]) || 0; if(Number(r[3]) >= since) p.since += Number(r[2]) || 0; if(!p.name && r[4]) p.name = r[4]; });
+    RS.data = { since, st2, stw, st1, at: Date.now() };
+    if(!(RS.lines && RS.lines.length && RS.day === todayStr())){
+      const lines = [];
+      Object.keys(P).forEach(k => {
+        const p = P[k], here = st2[k] || 0;
+        let want = p.since;
+        let sugg = false;
+        if(!want){ const target = Math.round(p.d30 * 4 / 30); if(p.d30 >= 3 && here <= 1 && target - here > 0){ want = target - here; sugg = true; } }
+        if(want <= 0) return;
+        const w = stw[k] || 0, b = st1[k] || 0;
+        const src = w > 0 ? 'Warehouse' : b > 0 ? 'Store 1' : '';
+        lines.push({ k, barcode: p.barcode, name: nameOf(p.barcode) || p.name, sold: p.since, d30: p.d30, here, qty: src ? Math.min(want, src === 'Warehouse' ? w : b) : 0, want, src, sugg, packed: 0 });
+      });
+      lines.sort((a, b) => (a.sugg - b.sugg) || (!a.src - !b.src) || (b.sold - a.sold) || (b.d30 - a.d30));
+      RS.lines = lines; RS.day = todayStr(); RS.since = since; RS.prep = false; rsSave();
+    }
+  } catch(e){ RS.err = /fetch|Network|Load failed/i.test(e.message) ? 'Pas de réseau : réessayez.' : e.message; }
+  RS.busy = false; render();
+}
+function rsRow(l, i){
+  const src = imgOf(l.barcode), D = RS.data || {}, w = (D.stw || {})[l.k] || 0, b = (D.st1 || {})[l.k] || 0, full = RS.prep && l.qty && l.packed >= l.qty;
+  let h = `<div class="mitem" style="${full ? 'background:#ecfdf5;border-color:#16a34a' : ''}"><div class="mp" style="width:76px;height:76px">${imgTag(src, initials(l.name, l.barcode))}</div>
+    <div class="mn"><b>${esc(l.name || l.barcode)}</b>
+      <small class="sub" style="display:block">${l.sugg ? '💡 ' + l.d30 + ' vendus en 30 j' : 'vendu ' + l.sold} · reste ${l.here} à Ouaga 2000</small>
+      <small class="sub" style="display:block">${l.src ? (l.src === 'Warehouse' ? '🏭 Entrepôt : ' + w : '🏪 Balkuy : ' + b + ' (0 à l’entrepôt)') : '❌ 0 à l’entrepôt, 0 à Balkuy'}</small>`;
+  if(!RS.prep && l.src === 'Warehouse' && b > 0) h += `<button class="ghost" data-rssrc="${i}" style="padding:4px 8px;font-size:13px;margin-top:4px">Prendre au magasin Balkuy</button>`;
+  else if(!RS.prep && l.src === 'Store 1' && w > 0) h += `<button class="ghost" data-rssrc="${i}" style="padding:4px 8px;font-size:13px;margin-top:4px">Prendre à l’entrepôt</button>`;
+  h += `</div>`;
+  if(RS.prep) h += `<div style="text-align:center;min-width:70px"><b style="font-size:26px;color:${full ? '#16a34a' : 'inherit'}">${l.packed}/${l.qty}</b>${full ? '<div>✓</div>' : ''}</div>`;
+  else h += `<div class="qty"><button data-rsm="${i}" aria-label="Moins">−</button><b style="min-width:30px;text-align:center;font-size:20px">${l.qty}</b><button data-rsp="${i}" aria-label="Plus">+</button></div>`;
+  return h + `</div>`;
+}
+function rsHTML(){
+  if(RS.busy && !RS.lines) return '<p class="sub" style="text-align:center;margin:30px 0">⏳ Préparation de la liste…</p>';
+  if(RS.err && !RS.lines) return `<div class="notice bad">${esc(RS.err)}</div><button class="go" id="rsretry">Réessayer</button>`;
+  if(!RS.lines) return '';
+  const L = RS.lines, main = L.filter(l => !l.sugg && l.src), sug = L.filter(l => l.sugg && l.src), none = L.filter(l => !l.src);
+  const n = L.reduce((a, l) => a + (l.qty || 0), 0), packed = L.reduce((a, l) => a + (l.packed || 0), 0);
+  let h = `<div class="sub" style="margin-bottom:8px">Ventes de Ouaga 2000 depuis le ${esc(new Date(RS.since).toLocaleString('fr-FR', { weekday:'long', day:'numeric', hour:'2-digit', minute:'2-digit' }))}.</div>`;
+  if(RS.prep) h += `<div class="scanin"><input id="scan" inputmode="numeric" autocomplete="off" placeholder="Scannez chaque article mis dans le carton"><button id="ok">OK</button><button class="cam" id="cam" aria-label="Appareil photo">📷</button></div>
+    <div class="notice ${packed >= n ? 'ok' : ''}" style="margin:8px 0">Dans le carton : <b>${packed}</b> / ${n}</div><button class="ghost" id="rsedit" style="margin-bottom:6px">✏ Modifier les quantités</button>`;
+  if(!L.length) h += '<p class="sub" style="text-align:center;margin:30px 0">Rien de vendu à Ouaga 2000 depuis le dernier réassort. 🎉</p>';
+  const idx = l => L.indexOf(l);
+  if(main.length) h += `<div class="sect">Vendu à Ouaga 2000 (${main.length})</div>` + main.map(l => rsRow(l, idx(l))).join('');
+  if(sug.length) h += `<div class="sect">💡 Suggestions : bien vendus, rayon presque vide (${sug.length})</div>` + sug.map(l => rsRow(l, idx(l))).join('');
+  if(none.length && !RS.prep) h += `<div class="sect">❌ À racheter : plus en stock nulle part (${none.length})</div>` + none.map(l => `<div class="mitem" style="opacity:.75"><div class="mp">${imgTag(imgOf(l.barcode), initials(l.name, l.barcode))}</div><div class="mn">${esc(l.name || l.barcode)}<small class="sub">${l.sugg ? l.d30 + ' vendus en 30 j' : 'vendu ' + l.sold} · reste ${l.here} à Ouaga 2000</small></div></div>`).join('') + `<p class="sub">Notez-les pour le prochain conteneur.</p>`;
+  h += `<div style="height:96px"></div><div style="position:fixed;left:0;right:0;bottom:0;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:var(--bg,#fff);box-shadow:0 -2px 10px rgba(0,0,0,.12)">`;
+  h += RS.prep ? `<button class="go ok" id="rssend" style="font-size:21px;margin:0" ${packed ? '' : 'disabled'}>🚚 Envoyer ${packed} article(s) à Ouaga 2000</button>`
+    : `<button class="go ok" id="rsprep" style="font-size:21px;margin:0" ${n ? '' : 'disabled'}>📦 Préparer le carton (${n} article(s))</button>`;
+  return h + `</div>`;
+}
+function rsTake(raw, fromCam){
+  const code = aliasOf(fixAzerty(raw));
+  if(parseShelf(code)){ beep(false); camOk && camIsOpen() ? camOk('Étiquette d’étagère : scannez un article', true) : toast('Étiquette d’étagère : scannez un article.'); return; }
+  if(!/^\d{4,20}$/.test(code)){ beep(false); if(camIsOpen()) camOk('Code illisible', true); else toast('Code illisible. Rescannez.'); return; }
+  if(!fromCam && scanDup(code)) return;
+  const k = bkey(code), l = RS.lines.find(x => x.k === k && x.src);
+  const say = (t, bad) => { if(camIsOpen()) camOk(t, bad); else toast(t); };
+  if(!l){ beep(false); say('⚠ Pas dans la liste : ne le mettez pas dans le carton', true); return; }
+  if(l.packed >= l.qty){ beep(false); say('⚠ Déjà assez de ' + (l.name || code) + ' (' + l.qty + ')', true); return; }
+  l.packed++; beep(true); rsSave(); render();
+  say((l.packed >= l.qty ? '✓✓ ' : '✓ ') + (l.name || code) + ' ' + l.packed + '/' + l.qty);
+}
+function bindRs(){
+  const r = $('#rsretry'); if(r) r.onclick = rsLoad;
+  if(!RS.lines) return;
+  document.querySelectorAll('[data-rsp]').forEach(b => b.onclick = () => { const l = RS.lines[+b.dataset.rsp], D = RS.data || {}, max = l.src === 'Warehouse' ? (D.stw || {})[l.k] || 0 : (D.st1 || {})[l.k] || 0;
+    if(l.qty >= max){ beep(false); toast('Il n’y en a que ' + max + ' à ' + tfName(l.src) + '.'); return; } l.qty++; rsSave(); render(); });
+  document.querySelectorAll('[data-rsm]').forEach(b => b.onclick = () => { const l = RS.lines[+b.dataset.rsm]; l.qty = Math.max(0, l.qty - 1); rsSave(); render(); });
+  document.querySelectorAll('[data-rssrc]').forEach(b => b.onclick = () => { const l = RS.lines[+b.dataset.rssrc], D = RS.data || {};
+    l.src = l.src === 'Warehouse' ? 'Store 1' : 'Warehouse'; const max = l.src === 'Warehouse' ? (D.stw || {})[l.k] || 0 : (D.st1 || {})[l.k] || 0; l.qty = Math.min(Math.max(l.qty, 1), max); rsSave(); render(); });
+  const p = $('#rsprep'); if(p) p.onclick = () => { RS.prep = true; RS.lines.forEach(l => { l.packed = Math.min(l.packed || 0, l.qty); }); rsSave(); render(); window.scrollTo(0, 0); };
+  const inp = $('#scan');
+  if(inp){
+    inp.onkeydown = e => { if(e.key === 'Enter'){ e.preventDefault(); const v = inp.value; inp.value = ''; rsTake(v); } };
+    $('#ok').onclick = () => { const v = inp.value; inp.value = ''; rsTake(v); inp.focus({ preventScroll: true }); };
+    CAM_ROUTE = (code, fc) => rsTake(code, fc);
+    $('#cam').onclick = () => openCamera(null, false, true);
+    if(!camIsOpen()) setTimeout(() => inp.focus({ preventScroll: true }), 50);
+  }
+  const sd = $('#rssend'); if(sd) sd.onclick = rsSend;
+  const ed = $('#rsedit'); if(ed) ed.onclick = () => { RS.prep = false; rsSave(); render(); };
+}
+function rsSend(){
+  const L = RS.lines.filter(l => l.packed > 0), short = RS.lines.filter(l => l.src && l.qty > l.packed);
+  const n = L.reduce((a, l) => a + l.packed, 0); if(!n) return;
+  openSheet(`<h3>Envoyer ${n} article(s) à Ouaga 2000 ?</h3>
+    ${short.length ? `<div class="notice warn">${short.length} produit(s) pas complet(s) dans le carton : on envoie seulement ce qui a été scanné.</div>` : ''}
+    <div class="sub">Le stock quitte ${[...new Set(L.map(l => tfName(l.src)))].join(' et ')} maintenant. Ouaga 2000 le reçoit avec 🚚 Arrivage reçu.</div>
+    <button class="go ok" id="rsy" style="font-size:22px">🚚 Oui, envoyer</button><button class="ghost" id="rsn">Continuer à préparer</button>`, () => {
+    $('#rsn').onclick = closeSheet;
+    $('#rsy').onclick = () => {
+      const now = new Date(), ms = now.getTime(), date = frDate(now), time = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+      const stamp = String(now.getMonth() + 1).padStart(2, '0') + String(now.getDate()).padStart(2, '0') + String(now.getHours()).padStart(2, '0') + String(now.getMinutes()).padStart(2, '0');
+      ['Warehouse', 'Store 1'].forEach(from => {
+        const part = L.filter(l => l.src === from); if(!part.length) return;
+        const grp = 'G' + ms.toString(36) + (from === 'Warehouse' ? 'RW' : 'RB'), gid = 'RS-' + stamp + (from === 'Warehouse' ? '' : '-B');
+        part.forEach((l, i) => {
+          const rec = { uid: grp + '-' + i, grp, gid, id: gid, ts: now.toISOString(), sentTs: now.toISOString(), date, time, from, to: RS_TO, fulfiller: from,
+            barcode: String(l.barcode), name: l.name || '', qty: l.packed, planned: l.qty, reassort: true, notes: 'Réassort préparé par ' + user.name, by: user.name, status: 'transit', qtyReceived: null, zoneIn: 'Non placé', noStock: false, upd: ms };
+          QUEUE.push({ kind:'tf', t: { uid: rec.uid, upd: ms, id: gid, status: 'transit', from, to: RS_TO, barcode: rec.barcode, name: rec.name, qty: rec.qty, qtyReceived: '', by: user.name, receivedBy: '', date, json: JSON.stringify(rec) } });
+        });
+      });
+      QUEUE.push({ kind:'act', body: { store: storeLabel('Store 1'), device: 'Empire Staff', employee: user.name, type: '🚚 Réassort envoyé',
+        detail: 'Vers Ouaga 2000 · ' + n + ' article(s), ' + L.length + ' produit(s)' + (short.length ? ' · ' + short.length + ' incomplet(s) : ' + short.slice(0, 6).map(l => (l.name || l.barcode) + ' ' + l.packed + '/' + l.qty).join(', ') : '') } });
+      saveQueue(); dayMark('reassort');
+      RS.lines = null; RS.prep = false; RS.day = ''; rsSave();
+      closeSheet(); go({ s:'home' }); toast('🚚 Réassort envoyé. Ouaga 2000 le voit « en route ».'); flush();
+    };
+  });
 }
 
 // ── appareil photo (BarcodeDetector, sinon ZXing) ───────
