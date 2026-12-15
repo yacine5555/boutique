@@ -176,6 +176,22 @@ body.camdock{padding-top:38vh}
 .vtab{width:100%;border-collapse:collapse;font-size:15px;margin:8px 0}
 .vtab th,.vtab td{padding:7px 4px;border-bottom:1px solid var(--line);text-align:center}
 .vtab th:first-child,.vtab td:first-child{text-align:left}
+.mapwrap{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:8px;overflow-x:auto;margin:0 0 8px}
+.mapwrap svg{display:block;width:100%;min-width:760px;height:auto}
+.mz{cursor:pointer}.mz rect{fill:var(--surface);stroke:var(--line);stroke-width:1.5;rx:5}
+.mz.done rect{fill:var(--ok-soft);stroke:var(--ok)}
+.mz.ok2 rect{fill:#fff6c4;stroke:#c9a400;stroke-width:2.5}
+.mz.ec rect{fill:var(--warn-soft);stroke:var(--warn);stroke-width:2.5}
+.mz.one rect{fill:var(--sunk);stroke:var(--muted);stroke-dasharray:5 3}
+.mz text{fill:var(--ink);font:800 15px system-ui,sans-serif;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.mz circle{fill:var(--brand)}.mz text.bn{fill:#fff;font:800 11px system-ui,sans-serif}
+.map-deco-text{font:13px system-ui,sans-serif;fill:var(--muted)}.map-deco-text.strong{font-weight:700;fill:var(--ink);font-size:14px}
+.mlegend{display:flex;flex-wrap:wrap;gap:10px;margin:4px 2px 12px;font-size:13px;color:var(--muted)}
+.mlegend i{display:inline-block;width:13px;height:13px;border-radius:3px;margin-right:4px;vertical-align:-2px;border:1.5px solid var(--line);background:var(--surface)}
+.mlegend i.done{background:var(--ok-soft);border-color:var(--ok)}.mlegend i.ok2{background:#fff6c4;border-color:#c9a400}.mlegend i.ec{background:var(--warn-soft);border-color:var(--warn)}.mlegend i.one{background:var(--sunk);border-color:var(--muted);border-style:dashed}
+.zchips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}.zchips button{padding:8px 12px;border-radius:12px;border:2px solid var(--line);background:var(--surface);font-weight:800;font-size:15px}
+.zchips button.ec{border-color:var(--warn);background:var(--warn-soft)}.zchips button.ok2{border-color:#c9a400;background:#fff6c4}.zchips button.one{border-style:dashed}.zchips button.done{border-color:var(--ok);background:var(--ok-soft)}
+.vdone{display:flex;justify-content:space-between;gap:8px;padding:8px 2px;border-bottom:1px solid var(--line);font-size:15px}
 .vtab td small{display:block;font-size:11px;font-weight:600;color:var(--muted,#888)}
 .vtab td.diff{background:var(--warn-soft);font-weight:800;color:var(--warn)}
 .badge{display:inline-block;padding:3px 9px;border-radius:99px;font-size:13px;font-weight:800}
@@ -288,7 +304,7 @@ let C = lsj('es_draft', null);               // étagère en cours { loc, zone, 
 let V = { s:'home' };                        // écran : home | pick | count | valider
 let online = navigator.onLine, sending = false;
 let LBL = lsj('lbl_cfg', null);
-let VAL = { busy:false, err:'', groups:null, loc:'' };
+let VAL = { busy:false, err:'', groups:null, loc:'', zone:'', recent:[] };
 // 8 déc. : étagères comptées sur ce téléphone { 'loc||spot': iso } (pour cocher avant que le Sheet réponde)
 let MYCOUNTS = lsj('es_mycounts', {});
 let LK = { bc:'', qty:1, busy:false, res:null, err:'' };     // 🔎 Le client demande
@@ -322,7 +338,26 @@ function applySheetZones(layouts){
     });
   });
 }
-applySheetZones(lsj('s1981_maps', {}));
+// 15 déc. : plans des magasins (copiés de Stock1981, remplacés par ceux du Sheet)
+const MAPS = {"Store 1":{"vb":"0 0 1000 680","deco":"<text class=\"map-deco-text strong\" x=\"4\" y=\"98\">Entrée 2 →</text> <text class=\"map-deco-text strong\" x=\"4\" y=\"510\">Entrée →</text> <text class=\"map-deco-text\" x=\"60\" y=\"652\">Étagère 1</text> <text class=\"map-deco-text\" x=\"275\" y=\"426\">Ligne 2</text> <line x1=\"70\" y1=\"290\" x2=\"960\" y2=\"290\" stroke=\"#8a7d6c\" stroke-width=\"1.5\" stroke-dasharray=\"6 4\"/> <text class=\"map-deco-text\" x=\"540\" y=\"284\" text-anchor=\"middle\">allée</text> <text class=\"map-deco-text strong\" x=\"900\" y=\"200\">Côté B</text> <text class=\"map-deco-text strong\" x=\"900\" y=\"322\">Côté A</text>","z":[["1S",110,30,145,28],["2S",290,30,145,28],["3S",470,30,235,28],["1O",110,66,55,26],["2O",200,66,55,26],["3O",290,66,55,26],["4O",380,66,55,26],["5O",470,66,55,26],["6O",560,66,55,26],["7O",650,66,55,26],["F1",110,98,26,162],["F2",139,98,26,162],["F3a",200,98,26,58],["F3b",200,162,26,98],["F4a",229,98,26,58],["F4b",229,162,26,98],["F5",290,98,26,162],["F6",319,98,26,162],["F7a",380,98,26,58],["F7b",380,162,26,98],["F8a",409,98,26,58],["F8b",409,162,26,98],["F9",470,98,26,162],["F10",499,98,26,162],["F11a",560,98,26,58],["F11b",560,162,26,98],["F12a",589,98,26,58],["F12b",589,162,26,98],["F13",650,98,26,162],["F14",679,98,26,162],["GLV",0,195,65,55],["PT",0,300,65,60],["Rice",0,390,65,55],["M1",225,300,40,40],["M2",275,300,40,40],["3A",335,300,120,35],["V1",470,300,145,30],["V2",625,300,130,30],["2A",275,430,50,45],["2B",330,430,50,45],["2C",405,435,110,35],["2D",530,435,150,35],["1A",60,590,40,45],["1B",100,590,110,45],["1C",210,590,40,45],["1D",250,590,110,45],["1E",360,590,40,45],["1F",400,590,180,45],["1G",580,590,40,45],["1H",620,590,155,45]]},"Store 2":{"vb":"0 0 905 1010","deco":"<rect x=\"745\" y=\"855\" width=\"30\" height=\"120\" rx=\"3\" fill=\"#f3d6e3\" stroke=\"#a3165f\" stroke-dasharray=\"5 4\"/> <text class=\"map-deco-text strong\" x=\"760.0\" y=\"847\" text-anchor=\"middle\">Porte</text>","z":[["m1",100,15,180,55],["m2",320,15,180,55],["m3",545,15,180,55],["A4",20,100,35,130],["A3",20,235,35,130],["A2",20,370,35,130],["A1",20,505,35,130],["B3",125,230,145,65],["B2",125,340,145,60],["B1",145,435,105,90],["A8",380,125,20,90],["A7",380,225,20,85],["A6",380,325,25,95],["A5",380,435,25,110],["B4",340,565,70,70],["B9",420,390,25,130],["B10",490,300,155,125],["B8",425,565,80,30],["B7",425,610,80,25],["B6",440,675,85,30],["B5",440,715,85,25],["B14",815,320,50,105],["B13",815,435,50,95],["B12",815,535,50,95],["B11",815,635,50,100],["D1",835,740,30,45],["Fridge",20,665,30,55],["Cashier",20,750,100,100],["Glaciere",105,900,335,80],["Rice",465,870,155,105],["P1",335,520,30,25]]}};
+const MAPS_BUILTIN = JSON.parse(JSON.stringify(MAPS));
+function applySheetMaps(layouts){
+  Object.keys(MAPS_BUILTIN).forEach(k => { MAPS[k] = MAPS_BUILTIN[k]; });
+  Object.keys(layouts || {}).forEach(loc => {
+    const L = layouts[loc];
+    if(!L || !L.layout || !Array.isArray(L.layout.items) || String(L.at || '') < MAP_SHEET_AFTER) return;
+    const zones = L.layout.items.filter(i => i.t === 'zone' && i.code && !i.box);
+    if(!zones.length) return;
+    const deco = L.layout.items.filter(i => i.t !== 'zone').map(i => {
+      const txt = esc(i.text || ''), cx = i.x + i.w / 2, cy = i.y + i.h / 2;
+      if(i.t === 'line') return `<line x1="${i.x}" y1="${i.y}" x2="${i.x + i.w}" y2="${i.y + i.h}" stroke="#8a7d6c" stroke-width="1.5" stroke-dasharray="6 4"/>`;
+      return i.t === 'box' ? `<rect x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}" rx="3" fill="none" stroke="#8a7d6c" stroke-dasharray="5 4"/><text class="map-deco-text strong" x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="central">${txt}</text>`
+        : `<text class="map-deco-text strong" x="${i.x + 2}" y="${i.y + i.h * 0.75}">${txt}</text>`;
+    }).join(' ');
+    MAPS[loc] = { vb: L.layout.viewBox, deco, z: zones.map(i => [i.code, i.x, i.y, i.w, i.h]) };
+  });
+}
+applySheetZones(lsj('s1981_maps', {})); applySheetMaps(lsj('s1981_maps', {}));
 function zoneList(loc){ return (ZONES[loc] || []).filter(z => !z.b); }
 function parseShape(str){
   const o = { rows:[], T:0, C:0, G:0, D:0 };
@@ -432,7 +467,7 @@ async function loadData(){
   try { const d = await api({ action:'getPriceList' });
     if(d && d.success && Array.isArray(d.products)){ const pr = {}; d.products.forEach(x => { const k = bkey(x.barcode); if(k) pr[k] = [x.name || '', x.s1, x.s2, x.m, String(x.barcode)]; });
       PRICES = { at: new Date().toISOString(), products: pr, promos: d.promos || [], lots: d.lots || [] }; ls('es_prices', JSON.stringify(PRICES)); } } catch(e){}
-  try { const d = await api({ action:'getMapLayouts' }); if(d && d.success && d.layouts){ ls('s1981_maps', JSON.stringify(d.layouts)); applySheetZones(d.layouts); } } catch(e){}
+  try { const d = await api({ action:'getMapLayouts' }); if(d && d.success && d.layouts){ ls('s1981_maps', JSON.stringify(d.layouts)); applySheetZones(d.layouts); applySheetMaps(d.layouts); } } catch(e){}
 }
 let USERS_ERR = '', USERS_WARN = '';
 async function refreshUsers(){
@@ -1014,28 +1049,60 @@ async function loadVal(){
   try {
     const d = await post({ action:'staffCountsList', by: user.name, userHash: user.hash });
     if(!d || !d.success) throw new Error((d && d.error) || 'Réponse invalide');
-    VAL.groups = d.groups || [];
+    VAL.groups = d.groups || []; VAL.recent = d.recent || [];
   } catch(e){ VAL.err = /fetch|Network|Load failed/i.test(e.message) ? 'Pas de réseau.' : e.message; }
   VAL.busy = false; render();
 }
 const ST_BADGE = { '1er comptage': ['wait', '1 seul comptage'], 'Concordant': ['ok', '✔ 2 comptages d’accord (ventes déduites)'], 'Écart': ['warn', '⚠ 2 comptages différents'] };
+// 15 déc. — état d'une zone sur le plan : 🟠 écart > 🟡 2 comptages d'accord > ⚪ 1 seul comptage > 🟢 validé (7 j) > rien.
+function zoneState(loc, zone){
+  const gs = (VAL.groups || []).filter(g => g.location === loc && g.zone === zone);
+  const st = g => g.counts[g.counts.length - 1].status;
+  const done = (VAL.recent || []).some(r => r.location === loc && r.zone === zone);
+  const cls = gs.some(g => st(g) === 'Écart') ? 'ec' : gs.some(g => st(g) === 'Concordant') ? 'ok2' : gs.length ? 'one' : done ? 'done' : '';
+  return { cls, n: gs.length };
+}
+function valMapHTML(loc){
+  const M = MAPS[loc];
+  const zs = {}; (VAL.groups || []).filter(g => g.location === loc).forEach(g => { zs[g.zone] = 1; }); (VAL.recent || []).filter(r => r.location === loc).forEach(r => { zs[r.zone] = 1; });
+  let h = '';
+  if(M){
+    const onMap = {};
+    h += `<div class="mapwrap"><svg viewBox="${M.vb}" role="img" aria-label="Plan de ${esc(locName(loc))}">${M.deco}` + M.z.map(([c, x, y, w, ht]) => {
+      onMap[c] = 1; const z = zoneState(loc, c), small = w < 44 || ht < 30;
+      return `<g class="mz ${z.cls}" data-vz="${esc(c)}" role="button" aria-label="Zone ${esc(c)}"><rect x="${x}" y="${y}" width="${w}" height="${ht}"/><text x="${x + w / 2}" y="${y + ht / 2}" style="${small ? 'font-size:12px' : ''}">${esc(c)}</text>`
+        + (z.n ? `<circle cx="${x + w - 2}" cy="${y + 2}" r="11"/><text class="bn" x="${x + w - 2}" y="${y + 2}">${z.n}</text>` : '') + '</g>';
+    }).join('') + `</svg></div>`;
+    Object.keys(onMap).forEach(c => { delete zs[c]; });
+  }
+  h += `<div class="mlegend"><span><i class="ec"></i>Écart</span><span><i class="ok2"></i>D’accord, à valider</span><span><i class="one"></i>1 seul comptage</span><span><i class="done"></i>Validé (7 j)</span><span><i></i>Pas compté</span></div>`;
+  const rest = Object.keys(zs).sort();
+  if(rest.length) h += `<div class="sub" style="margin:0 2px 6px">${M ? 'Autres zones' : 'Zones'} :</div><div class="zchips">` + rest.map(c => { const z = zoneState(loc, c); return `<button class="${z.cls}" data-vz="${esc(c)}">${esc(c)}${z.n ? ' · ' + z.n : ''}</button>`; }).join('') + `</div>`;
+  if(!M && !rest.length) h += `<p class="sub" style="text-align:center;margin:30px 0">Rien à valider. 👍</p>`;
+  return h;
+}
 function valHTML(){
   if(!isAdmin()) return '<p class="sub">Réservé aux codes Admin.</p>';
   let h = `<button class="ghost" data-act="vre" style="margin:0 0 12px">↻ Rafraîchir</button>`;
   // 5 déc. : tout valider d'un coup quand les 2 comptages sont identiques.
   const nConc = concordGroups().length;
   if(BULK.on) h += `<div class="notice ok">✔ Validation en cours : ${BULK.done} / ${BULK.total}${BULK.fail ? ' · ' + BULK.fail + ' échec(s)' : ''}… Vous pouvez poser l’appareil, ne fermez pas l’appli.</div>`;
-  else if(nConc) h += `<button class="go ok" data-act="vall" style="margin:0 0 12px">✔ Valider tous les concordants (${nConc})</button>`;
+  else if(nConc && VAL.zone) h += `<button class="go ok" data-act="vall" style="margin:0 0 12px">✔ Valider les 🟡 de la zone ${esc(VAL.zone)} (${nConc})</button>`;
   if(VAL.busy) h += `<div class="notice ok">Chargement…</div>`;
   if(VAL.err) h += `<div class="notice bad">${esc(VAL.err)}</div>`;
-  if(VAL.groups && !VAL.groups.length) h += `<p class="sub" style="text-align:center;margin:30px 0">Rien à valider. 👍</p>`;
-  // 10 déc. : un onglet par magasin.
+  // 15 déc. : un onglet par magasin, puis le plan. Toucher une zone = ses étagères.
   const vl = valLoc();
-  if(VAL.groups && VAL.groups.length) h += `<div class="vstores">${LOCS.map(l => { const n = VAL.groups.filter(g => g.location === l.id).length;
-    return `<button data-vloc="${esc(l.id)}" class="${l.id === vl ? 'on' : ''}" ${n ? '' : 'disabled'}>${esc(l.name)}<b>${n}</b></button>`; }).join('')}</div>`;
+  if(VAL.groups) h += `<div class="vstores">${LOCS.map(l => { const n = VAL.groups.filter(g => g.location === l.id).length;
+    return `<button data-vloc="${esc(l.id)}" class="${l.id === vl ? 'on' : ''}">${esc(l.name)}<b>${n || '·'}</b></button>`; }).join('')}</div>`;
+  if(!VAL.groups) return h;
+  if(!VAL.zone) return h + valMapHTML(vl);
+  const zs = zoneState(vl, VAL.zone), zRecent = (VAL.recent || []).filter(r => r.location === vl && r.zone === VAL.zone);
+  h += `<button class="ghost" data-act="vback" style="margin:0 0 10px">‹ Plan de ${esc(locName(vl))}</button>`;
+  h += `<h2 style="margin:0 0 10px">Zone ${esc(VAL.zone)}</h2>`;
+  if(!zs.n && !zRecent.length) h += `<p class="sub" style="text-align:center;margin:20px 0">Rien de compté dans cette zone ces 7 derniers jours.</p>`;
   // 10 déc. : les comptages identiques d'abord, puis les écarts, puis ceux comptés une seule fois.
   const vrank = g => { const st = g.counts[g.counts.length - 1].status; return st === 'Concordant' ? 0 : st === 'Écart' ? 1 : 2; };
-  (VAL.groups || []).map((g, gi) => ({ g, gi })).filter(x => x.g.location === vl).sort((a, b) => vrank(a.g) - vrank(b.g) || a.gi - b.gi).forEach(({ g, gi }) => {
+  (VAL.groups || []).map((g, gi) => ({ g, gi })).filter(x => x.g.location === vl && x.g.zone === VAL.zone).sort((a, b) => vrank(a.g) - vrank(b.g) || a.gi - b.gi).forEach(({ g, gi }) => {
     const cs = g.counts.slice(-2);
     const st = cs[cs.length - 1].status, b = ST_BADGE[st] || ['wait', st];
     const rows = groupRows(g), tick = groupTicks(g), dec = groupDec(g);
@@ -1061,13 +1128,15 @@ function valHTML(){
       <button class="ghost" data-me="${gi}" style="margin-top:8px">📷 Compter ici (scanner moi-même)</button>
       <div class="vbtns">${restDiff ? cs.map(c => `<button class="go" data-keep="${gi}|${esc(c.id)}">Garder ${esc(c.by)}${nTick ? ' · 🔍 ' + nTick : ''}</button>`).join('') : `<button class="go ok" data-keep="${gi}|${esc(cs[cs.length - 1].id)}">${mainLbl}</button>`}<button class="ghost" data-rec="${gi}">↻ Recompter tout</button></div></div>`;
   });
+  if(zRecent.length) h += `<div class="sect">🟢 Validé ces 7 derniers jours</div><div class="card" style="padding:4px 10px">` + zRecent.map(r => { const d = new Date(r.at);
+    return `<div class="vdone"><span>✔ ${esc(spotLabel(vl, r.zone, r.spot))}</span><span class="sub">${esc(r.by)} · ${isNaN(d) ? '' : d.toLocaleDateString('fr-FR', { weekday:'short', day:'numeric' })}</span></div>`; }).join('') + `</div>`;
   return h;
 }
 let BULK = { on:false, done:0, total:0, fail:0 };
 // Magasin affiché dans « À valider » : celui choisi, sinon le magasin du téléphone, sinon le premier qui a des comptages.
 function valLoc(){
   const gs = VAL.groups || [], has = l => gs.some(g => g.location === l);
-  if(VAL.loc && has(VAL.loc)) return VAL.loc;
+  if(VAL.loc) return VAL.loc;
   if(has(curLoc())) return curLoc();
   const f = LOCS.find(l => has(l.id)); return f ? f.id : curLoc();
 }
@@ -1173,7 +1242,7 @@ function groupTicks(g){
   return g.tick;
 }
 function groupDec(g){ return g.dec || (g.dec = {}); }
-function concordGroups(){ const vl = valLoc(); return (VAL.groups || []).filter(g => { if(g.location !== vl) return false; const cs = g.counts.slice(-2); return cs.length === 2 && cs[1].status === 'Concordant' && !g.userTick && !Object.keys(groupDec(g)).length; }); }
+function concordGroups(){ const vl = valLoc(); return (VAL.groups || []).filter(g => { if(g.location !== vl || (VAL.zone && g.zone !== VAL.zone)) return false; const cs = g.counts.slice(-2); return cs.length === 2 && cs[1].status === 'Concordant' && !g.userTick && !Object.keys(groupDec(g)).length; }); }
 // 10 déc. : 2 comptages identiques = on les croit, même si l'ancien stock de l'étagère dit autre chose
 // (produits « en stock mais absents des 2 comptages » → 0 sur cette étagère). Sauf si l'Admin a touché aux 🔍 ou décidé un produit.
 function bulkValidate(){
@@ -1202,7 +1271,9 @@ function bulkValidate(){
 function bindVal(){
   const r = document.querySelector('[data-act="vre"]'); if(r) r.onclick = loadVal;
   const va = document.querySelector('[data-act="vall"]'); if(va) va.onclick = bulkValidate;
-  document.querySelectorAll('[data-vloc]').forEach(b => b.onclick = () => { if(BULK.on) return; VAL.loc = b.dataset.vloc; render(); window.scrollTo(0, 0); });
+  document.querySelectorAll('[data-vloc]').forEach(b => b.onclick = () => { if(BULK.on) return; VAL.loc = b.dataset.vloc; VAL.zone = ''; render(); window.scrollTo(0, 0); });
+  document.querySelectorAll('[data-vz]').forEach(b => b.onclick = () => { if(BULK.on) return; VAL.zone = b.dataset.vz; render(); window.scrollTo(0, 0); });
+  const vb = document.querySelector('[data-act="vback"]'); if(vb) vb.onclick = () => { if(BULK.on) return; VAL.zone = ''; render(); window.scrollTo(0, 0); };
   if(BULK.on){ document.querySelectorAll('[data-keep],[data-rec]').forEach(b => b.disabled = true); return; }
   document.querySelectorAll('[data-pc]').forEach(td => td.onclick = () => { if(BULK.on) return; const [gi, k] = td.dataset.pc.split('|'); decideCard(+gi, k); });
   document.querySelectorAll('[data-me]').forEach(b => b.onclick = () => { if(!BULK.on) adminScan(+b.dataset.me); });
