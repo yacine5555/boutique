@@ -555,6 +555,34 @@ async function flush(){
         const d = await post(Object.assign({ action:'mamanSale', by: o.by, userHash: o.hash }, o.body));
         if(d && d.success){ QUEUE = QUEUE.filter(x => x !== o); MAM.at = 0; }
         else if(d && d.error){ if(/Réservé|manquant/i.test(d.error)){ toast('Vente refusée : ' + d.error); QUEUE = QUEUE.filter(x => x !== o); } else { o.fail = d.error; } }
+      } else if(o.kind === 'hbuy'){
+        // 🧳 Houston : un magasin / un ticket → script « LATEST - Houston »
+        if(!houUrl()){ o.err = 'Lien Houston manquant'; continue; }
+        const d = await houPost(Object.assign({ action:'houstonPurchase' }, o.body));
+        if(d && d.success){ QUEUE = QUEUE.filter(x => x !== o); const B = HU.buys.find(x => x.id === o.body.id); if(B && d.photo){ B.photoUrl = d.photo; delete B.photo; houSave(); } }
+        else { o.err = (d && d.error) || 'refusé'; if(!o.told){ toast('🧳 Magasin gardé sur le téléphone : ' + o.err); o.told = 1; } }
+      } else if(o.kind === 'hprod'){
+        // 🧳 Houston : produit nouveau → liste des produits avec son prix (comme la Fiche rapide) ; prix changé si choisi ; coût en $ + magasin.
+        const b = o.body; let ok = true;
+        if(b.isNew && !o.added){
+          const pos = posLink();
+          if(!pos.url){ o.err = 'Lien de la caisse manquant'; continue; }
+          if(!o.listed){ const r = await post2(pos.url, { key: pos.key, action:'listScan', list: 'Houston ' + todayStr(), barcode: b.barcode, known: false, name: b.name, by: o.by }); if(r && r.success !== false) o.listed = 1; }
+          const d = await post2(pos.url, { key: pos.key, action:'addNewCode', barcode: b.barcode, name: b.name, price: b.price, photo: b.photo || null, by: o.by });
+          if(d && d.success) o.added = 1;
+          else if(d && /Déjà ajouté|existe/i.test(d.error || '')){ o.added = 1; b.isNew = false; b.setPrice = true; }
+          else { ok = false; o.err = (d && d.error) || 'refusé'; }
+        }
+        if(ok && !b.isNew && b.setPrice && !o.priced){
+          const d = await post({ action:'setStorePrice', mode:'admin', barcode: b.barcode, prices: { 'Store 1': b.price, 'Store 2': b.price }, by: o.by });
+          if(d && d.success !== false) o.priced = 1; else { ok = false; o.err = (d && d.error) || 'prix refusé'; }
+        }
+        if(ok && b.cost > 0 && !o.costed){
+          const d = await post({ action:'updateCost', barcode: b.barcode, cost: b.cost, currency: 'USD', supplier: b.shop || '', by: o.by });
+          if(d && d.success) o.costed = 1; else { ok = false; o.err = (d && d.error) || 'coût refusé'; }
+        }
+        if(ok) QUEUE = QUEUE.filter(x => x !== o);
+        else if(!o.told){ toast('🧳 ' + (b.name || b.barcode) + ' gardé sur le téléphone : ' + o.err); o.told = 1; }
       } else if(o.kind === 'count'){
         if(o.body.items.some(it => it.photo && !PHOTO_IDS[it.photo] && QUEUE.some(x => x.kind === 'photo' && x.lid === it.photo && !x.fail))) continue;
         const body = Object.assign({}, o.body, { items: o.body.items.map(it => Object.assign({}, it, { photo: it.photo ? (PHOTO_IDS[it.photo] || '') : '' })) });
@@ -570,6 +598,7 @@ async function flush(){
   }
   saveQueue(); sending = false; render();
   if(!net && !QUEUE.some(o => o.kind === 'count')) loadData();
+  if(!net && typeof houFlush === 'function' && HU.lines.some(l => !l.sent)) houFlush();
 }
 window.addEventListener('online', () => { online = true; flush(); loadData(); });
 window.addEventListener('offline', () => { online = false; render(); });
@@ -614,8 +643,10 @@ function render(){
   else if(V.s === 'tfreq'){ t.innerHTML = '📨 Demander<small>Pour ' + esc(tfName(curLoc())) + (RQ2.from ? ' · à ' + esc(tfName(RQ2.from)) : '') + '</small>'; m.innerHTML = rqfHTML(); bindRqf(); }
   else if(V.s === 'tfprep'){ t.innerHTML = '📦 À préparer<small>' + (PR ? esc(tfName(PR.from)) + ' → ' + esc(tfName(PR.to)) : '') + '</small>'; m.innerHTML = prHTML(); bindPr(); }
   else if(V.s === 'arrivages'){ t.innerHTML = '🚚 Arrivages<small>Envoyés, reçus, rangés — écarts</small>'; m.innerHTML = arrAdminHTML(); bindArrAdmin(); }
+  else if(V.s === 'hou'){ t.innerHTML = '🧳 Houston<small>Achats et colisage du container</small>'; m.innerHTML = houHTML(); bindHou(); }
+  else if(V.s === 'hbox'){ t.innerHTML = '📦 Emballer<small>' + (HU.shop ? esc(HU.shop.shop) : 'Houston') + '</small>'; m.innerHTML = hboxHTML(); bindHbox(); }
   else if(V.s === 'tfdem'){ t.innerHTML = '📨 Demandes de stock<small>3 dernières semaines</small>'; m.innerHTML = demHTML(); bindDem(); }
-  if(camRouted && ['pick', 'add', 'count', 'reassort', 'tfreq', 'tfprep'].indexOf(V.s) === -1){ CAM_ROUTE = null; closeCamera(true); }
+  if(camRouted && ['pick', 'add', 'count', 'reassort', 'tfreq', 'tfprep', 'hbox'].indexOf(V.s) === -1){ CAM_ROUTE = null; closeCamera(true); }
 }
 function isAdmin(){ return user && user.role === 'Admin'; }
 function isMaman(){ return user && user.role === 'Maman'; }
@@ -727,6 +758,7 @@ function homeHTML(){
     h += `<div class="sect">Admin</div><button class="big alt" data-act="valider"><span>✅</span><div>À valider<small>Garder un comptage ou faire recompter</small></div></button>`;
     h += `<div class="sect">Maman</div>` + mamanTiles();
     h += `<button class="big alt" data-act="arrivages"><span>🚚</span><div>Arrivages${arrIncoming(curLoc()).length ? ' · ' + arrIncoming(curLoc()).length + ' à recevoir ici' : ''}${arrAlertCount() ? ' · ⚠ ' + arrAlertCount() : ''}<small>Envoyés, reçus, rangés — et les écarts</small></div></button>`;
+    h += `<button class="big alt" data-act="houston"><span>🧳</span><div>Houston${HU.lines.length ? ' · ' + usd$(houSpent().total) : ''}<small>Achats et colisage du container (glacières)</small></div></button>`;
     h += `<button class="big alt" data-act="tfdem"><span>📨</span><div>Demandes de stock${demOpen().length ? ' · ' + demOpen().length + ' à préparer' : ''}<small>Entre les magasins et l’entrepôt</small></div></button>`;
     h += `<button class="big alt" data-act="equipe"><span>👥</span><div>Journée de l’équipe<small>Qui a fait quoi aujourd’hui, par magasin</small></div></button>`;
     h += `<button class="big alt" data-act="precision"><span>🎯</span><div>Précision des comptages<small>Qui compte juste, qui se trompe</small></div></button>`;
@@ -749,6 +781,7 @@ function bindHome(){
   const v = document.querySelector('[data-act="valider"]'); if(v) v.onclick = () => { go({ s:'valider' }); loadVal(); };
   const eq = document.querySelector('[data-act="equipe"]'); if(eq) eq.onclick = () => { TEAM.loc = curLoc(); go({ s:'equipe' }); loadTeam(0); };
   const pr = document.querySelector('[data-act="precision"]'); if(pr) pr.onclick = () => { go({ s:'precision' }); loadAcc(7); };
+  const hb = document.querySelector('[data-act="houston"]'); if(hb) hb.onclick = () => go({ s:'hou' });
   const un = document.querySelector('[data-act="inconnus"]'); if(un) un.onclick = () => { go({ s:'inconnus' }); loadUnk(); };
   bindStoreSwitch(); bindDay(); bindArrHome();
   const rsb = document.querySelector('[data-act="reassort"]'); if(rsb) rsb.onclick = openReassort;
@@ -3344,6 +3377,402 @@ function dmHTML(){
   return h;
 }
 function bindDm(){ document.querySelectorAll('[data-dd]').forEach(b => b.onclick = () => { DM.days = Number(b.dataset.dd); DM.list = null; render(); loadDm(); }); }
+
+// ══════════════════════════════════════════════════════════════════
+//  🧳 HOUSTON (15 déc. 2026) — achats et colisage du container, sur le téléphone de 1981.
+//  1) 🛍 Magasin : on choisit où l'on achète (Costco, Ollie's…) ; plus tard, total du ticket + photo.
+//  2) 📦 Emballer : étiquette de la glacière (GLACIÈRE 007 = GL007), puis chaque article scanné.
+//     1er scan d'un produit = petite fiche : prix US (+ taxe 8,25 %) → prix de vente conseillé
+//     (coût × 600 × 2, arrondi à 500), date de péremption, quantité. Ensuite, chaque scan = +1.
+//     Produit nouveau → ajouté à la liste des produits avec son prix (comme la Fiche rapide).
+//     Produit déjà en caisse → son prix reste, sauf si 1981 choisit le nouveau.
+//  3) Tout part vers le script « LATEST - Houston » (onglets Houston — … du Sheet du container) ;
+//     hors ligne, tout attend sur le téléphone. À l'arrivée, Stock1981 (📦 Réception) compare
+//     chaque glacière avec ce qui a été emballé ; les écarts reviennent ici (⚠ Écarts).
+// ══════════════════════════════════════════════════════════════════
+const HOU_KINDS = { GL:'Glacière', CT:'Carton', VA:'Valise', SC:'Sac', BX:'Bac' };
+const HOU_TAX = 0.0825, HOU_RATE = 600;
+const HOU_SHOPS = ['Costco Business Center', 'Costco', 'Sam’s Club', 'Walmart', 'Target', 'H-E-B', 'Ollie’s', 'TJ Maxx', 'Marshalls', 'HomeGoods', 'Ross', 'Burlington',
+  'Five Below', 'Dollar Tree', 'H Mart', '99 Ranch', 'Hong Kong Food Market', 'Phoenicia', 'Patel Brothers', 'Trader Joe’s', 'Sally Beauty', 'Restaurant Depot'];
+let HU = Object.assign({ budget: 70000, tax: true, shop: null, box: '', prods: {}, lines: [], buys: [], last: null }, lsj('es_hou', {}));
+let HUX = { gaps: null, gapsAt: 0, gapsErr: '', sending: false, timer: null, reload: false };
+let HOU_URL = '';
+function houSave(){ ls('es_hou', JSON.stringify(HU)); }
+function houUrl(){ return ls('houston_url') || HOU_URL; }
+(async () => { try { const r = await fetch('houston.json?t=' + Date.now(), { cache:'no-store' }); if(r.ok){ const d = await r.json(); if(d && d.url) HOU_URL = d.url; } } catch(e){} })();
+async function houGet(params){
+  const u = houUrl(); if(!u) throw new Error('Lien du script Houston manquant');
+  const r = await fetch(u + (u.includes('?') ? '&' : '?') + new URLSearchParams(Object.assign({ key: KEY }, params)), { cache:'no-store' }); return r.json();
+}
+function houPost(body){ const u = houUrl(); if(!u) return Promise.reject(new Error('Lien du script Houston manquant')); return post2(u, Object.assign({ key: KEY }, body)); }
+// GL7 / GL007 / « GLACIÈRE 007 » scanné → { code:'GL007', kind:'Glacière', n:7 }
+function houBox(raw){
+  const m = /^(GL|CT|VA|SC|BX)0*(\d{1,4})$/i.exec(String(raw || '').trim().replace(/[\s-]/g, ''));
+  return m ? { code: m[1].toUpperCase() + String(Number(m[2])).padStart(3, '0'), kind: HOU_KINDS[m[1].toUpperCase()], n: Number(m[2]) } : null;
+}
+function houBoxName(code){ const b = houBox(code); return b ? b.kind + ' ' + b.n : code; }
+const houR2 = n => Math.round(n * 100) / 100;
+function houCost(usd, tax){ return houR2(Number(usd) * (tax ? 1 + HOU_TAX : 1)); }
+function houSugg(cost){ return Math.round(cost * HOU_RATE * 2 / 500) * 500; }
+const usd$ = n => (Math.round(Number(n) * 100) / 100).toLocaleString('fr-FR', { minimumFractionDigits: 0, maximumFractionDigits: 2 }).replace(/ | /g, ' ') + ' $';
+// Date de péremption tapée : MMAA (fin du mois) · JJMMAA · MMAAAA · JJMMAAAA → JJ/MM/AAAA
+function houExp(raw){
+  const d = String(raw || '').replace(/\D/g, ''); if(!d) return '';
+  const p2 = n => String(n).padStart(2, '0'), last = (y, m) => new Date(y, m, 0).getDate();
+  const ok = (dd, mm, yy) => mm >= 1 && mm <= 12 && yy >= 2025 && yy <= 2045 && dd >= 1 && dd <= last(yy, mm) ? p2(dd) + '/' + p2(mm) + '/' + yy : null;
+  if(d.length === 4){ const mm = +d.slice(0, 2), yy = 2000 + +d.slice(2); return ok(last(yy, mm) || 1, mm, yy); }
+  if(d.length === 6) return ok(+d.slice(0, 2), +d.slice(2, 4), 2000 + +d.slice(4)) || (() => { const mm = +d.slice(0, 2), yy = +d.slice(2); return ok(last(yy, mm) || 1, mm, yy); })();
+  if(d.length === 8) return ok(+d.slice(0, 2), +d.slice(2, 4), +d.slice(4));
+  return null;
+}
+function houExpTxt(e){ return e === 'none' ? '∞ ne périme pas' : e ? 'périme ' + e : 'date plus tard'; }
+function houBoxQty(box, bc){ const k = bkey(bc); return HU.lines.reduce((a, l) => a + (l.box === box && bkey(l.barcode) === k ? l.qty : 0), 0); }
+function houBoxes(){
+  const m = {};
+  HU.lines.forEach(l => { const b = m[l.box] = m[l.box] || { code: l.box, n: 0, usd: 0, prods: {} }; b.n += l.qty; b.usd += l.qty * l.cost; b.prods[bkey(l.barcode)] = 1; });
+  return Object.values(m).filter(b => b.n > 0).sort((a, b) => (houBox(a.code) || { n: 0 }).n - (houBox(b.code) || { n: 0 }).n || a.code.localeCompare(b.code));
+}
+function houSpent(){
+  const today = todayStr(); let total = 0, day = 0; const byBuy = {};
+  HU.lines.forEach(l => { const v = l.qty * l.cost; total += v; if(localDay(l.at) === today) day += v; byBuy[l.purchaseId] = (byBuy[l.purchaseId] || 0) + v; });
+  return { total, day, byBuy };
+}
+function houUnsent(){ return HU.lines.filter(l => !l.sent).length; }
+
+// ── envoi des lignes (par paquets, 15 s après le dernier scan) ──
+function houKick(){ clearTimeout(HUX.timer); HUX.timer = setTimeout(houFlush, 15000); }
+async function houFlush(){
+  clearTimeout(HUX.timer);
+  if(HUX.sending || !houUrl() || !navigator.onLine) return;
+  const todo = HU.lines.filter(l => !l.sent).slice(0, 300); if(!todo.length) return;
+  HUX.sending = true;
+  try {
+    const d = await houPost({ action:'houstonPack', by: user ? user.name : '', lines: todo.map(l => ({ opId: l.opId, at: l.at, by: l.by, shop: l.shop, purchaseId: l.purchaseId, box: l.box,
+      barcode: l.barcode, name: l.name, qty: l.qty, usd: l.usd, tax: l.tax, cost: l.cost, price: l.price, expiry: l.expiry, isNew: l.isNew })) });
+    if(d && d.success){ todo.forEach(l => l.sent = 1); houSave(); HUX.err = ''; if(houUnsent()) houKick(); }
+    else { HUX.err = (d && d.error) || 'refusé'; }
+  } catch(e){ HUX.err = /fetch|Network|Load failed/i.test(e.message || '') ? '' : e.message; }
+  HUX.sending = false;
+  if(V.s === 'hou') render();
+}
+// Une ligne par contenant + produit + magasin + prix, tant qu'elle n'est pas envoyée (moins de lignes dans le Sheet).
+function houAdd(bc, qty){
+  const p = HU.prods[bkey(bc)]; if(!p || !qty || !HU.box) return;
+  const sh = HU.shop || {};
+  let l = HU.lines.find(x => !x.sent && x.box === HU.box && bkey(x.barcode) === bkey(bc) && x.purchaseId === (sh.id || '') && x.cost === p.cost && x.price === p.price && x.expiry === p.expiry);
+  if(!l){ l = { opId: rid('h'), at: new Date().toISOString(), by: user.name, shop: sh.shop || '', purchaseId: sh.id || '', box: HU.box, barcode: String(p.barcode), name: p.name, qty: 0,
+    usd: p.usd, tax: p.tax, cost: p.cost, price: p.price, expiry: p.expiry, isNew: !!p.isNew }; HU.lines.push(l); }
+  l.qty += qty;
+  if(l.qty === 0) HU.lines.splice(HU.lines.indexOf(l), 1);
+  HU.last = { barcode: String(p.barcode), at: Date.now() };
+  houSave(); houKick();
+}
+
+// ── écran principal ──
+function houHTML(){
+  const sp = houSpent(), left = HU.budget - sp.total, pct = HU.budget ? Math.min(100, sp.total / HU.budget * 100) : 0;
+  let h = '';
+  if(!houUrl()) h += `<div class="notice warn">Lien du script « LATEST - Houston » pas encore enregistré : tout reste sur le téléphone. <button class="ghost" data-hu="set" style="margin-top:8px">⚙ Coller le lien</button></div>`;
+  if(HUX.err) h += `<div class="notice bad">Envoi refusé : ${esc(HUX.err)}</div>`;
+  h += `<div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><b style="font-size:24px">${usd$(sp.total)}</b><span class="sub">sur ${usd$(HU.budget)}</span></div>
+    <div style="height:12px;border-radius:99px;background:var(--sunk);overflow:hidden;margin:8px 0"><div style="height:100%;width:${pct.toFixed(1)}%;background:${left < 0 ? 'var(--bad)' : 'var(--ok)'}"></div></div>
+    <div class="sub">Aujourd’hui ${usd$(sp.day)} · reste ${usd$(left)} · ≈ ${fmt(sp.total * HOU_RATE)} F (coûts avec taxe)</div></div>`;
+  if(HU.shop){
+    const B = HU.buys.find(b => b.id === HU.shop.id) || HU.shop, sc = sp.byBuy[HU.shop.id] || 0;
+    const gap = B.total != null && B.total !== '' ? sc - Number(B.total) : null;
+    h += `<div class="card"><b style="font-size:20px">🛍 ${esc(HU.shop.shop)}</b><div class="sub">Scanné : ${usd$(sc)}${B.total != null && B.total !== '' ? ' · ticket : ' + usd$(B.total) + (Math.abs(gap) >= 1 ? ` · <b style="color:var(--bad)">écart ${gap > 0 ? '+' : ''}${usd$(gap)}</b>` : ' · ✓') : ''}${B.photo || B.photoUrl ? ' · 📷' : ''}</div>
+      <div style="display:flex;gap:8px;margin-top:10px"><button class="ghost" data-hu="ticket" style="flex:1;margin:0">🧾 Ticket</button><button class="ghost" data-hu="shop" style="flex:1;margin:0">Autre magasin</button></div></div>`;
+  } else h += `<button class="big" data-hu="shop"><span>🛍</span><div>Je commence un magasin<small>Où achetez-vous maintenant ?</small></div></button>`;
+  const cb = HU.box ? houBoxes().find(b => b.code === HU.box) : null;
+  h += `<button class="big ${HU.shop ? '' : 'alt'}" data-hu="pack"><span>📦</span><div>Emballer${HU.box ? ' · ' + esc(houBoxName(HU.box)) : ''}<small>${HU.box ? (cb ? fmt(cb.n) + ' article(s) dedans · continuer' : 'Scannez les articles') : 'Scannez l’étiquette de la glacière, puis chaque article'}</small></div></button>`;
+  const un = houUnsent();
+  if(un) h += `<div class="notice ${navigator.onLine ? 'ok' : 'warn'}">${un} ligne(s) pas encore envoyée(s)${navigator.onLine ? ' · envoi dans un instant' : ' · hors ligne, elles attendent'}</div>`;
+  // ⚠ écarts à l'arrivée
+  const gp = (HUX.gaps || []).filter(r => r.status !== 'OK' && !r.seen);
+  if(gp.length){
+    const by = {}; gp.forEach(r => (by[r.box] = by[r.box] || []).push(r));
+    h += `<div class="sect" style="color:var(--bad)">⚠ Écarts à l’arrivée</div>`;
+    Object.keys(by).forEach(bx => {
+      h += `<div class="card"><b>${esc(houBoxName(bx))}</b>` + by[bx].map(r => `<div class="rq"><div>${esc(r.name || r.barcode)}<small>emballé ${r.packed} · déballé ${r.got}</small></div><b style="color:${r.diff < 0 ? 'var(--bad)' : 'var(--warn)'}">${r.diff > 0 ? '+' : ''}${r.diff}</b></div>`).join('')
+        + `<button class="ghost" data-hugap="${esc(bx)}" style="margin-top:8px">✔ Vu</button></div>`;
+    });
+  }
+  const bxs = houBoxes();
+  if(bxs.length){
+    h += `<div class="sect">Contenants (${bxs.length}) · ${fmt(bxs.reduce((a, b) => a + b.n, 0))} articles</div><div class="grid">` + bxs.map(b =>
+      `<button class="${b.code === HU.box ? 'sel' : ''}" data-hubox="${esc(b.code)}">${esc(b.code)}<small>${fmt(b.n)} art. · ${usd$(b.usd)}</small></button>`).join('') + `</div><div style="height:12px"></div>`;
+  }
+  if(HU.buys.length){
+    h += `<div class="sect">Magasins</div><div class="card">` + HU.buys.slice().reverse().map(b => {
+      const sc = sp.byBuy[b.id] || 0, gap = b.total != null && b.total !== '' ? sc - Number(b.total) : null;
+      return `<div class="rq"><div>${esc(b.shop)}<small>${esc(b.date)} · scanné ${usd$(sc)}${b.total != null && b.total !== '' ? ' · ticket ' + usd$(b.total) : ' · ticket pas saisi'}</small></div>${gap != null && Math.abs(gap) >= 1 ? `<b style="color:var(--bad)">${gap > 0 ? '+' : ''}${usd$(gap)}</b>` : ''}</div>`;
+    }).join('') + `</div>`;
+  }
+  h += `<a class="ghost" href="etiquettes-contenants.html" target="_blank" rel="noopener" style="display:block;text-align:center;margin-top:16px;text-decoration:none;color:inherit">🏷 Imprimer les étiquettes GLACIÈRE 001… (ordinateur)</a>`;
+  h += `<button class="ghost" data-hu="set" style="margin-top:8px">⚙ Réglages : budget, taxe, lien</button>`;
+  if(!HU.lines.length && houUrl()) h += `<button class="ghost" data-hu="reload">↻ Recharger depuis le Sheet (téléphone changé ?)</button>`;
+  return h;
+}
+function bindHou(){
+  const on = (k, f) => document.querySelectorAll(`[data-hu="${k}"]`).forEach(b => b.onclick = f);
+  on('shop', houShopSheet); on('ticket', houTicketSheet); on('set', houSetSheet); on('reload', houReload);
+  on('pack', () => { if(!HU.shop) return houShopSheet(() => go({ s:'hbox' })); go({ s:'hbox' }); });
+  document.querySelectorAll('[data-hubox]').forEach(b => b.onclick = () => { HU.box = b.dataset.hubox; houSave(); go({ s:'hbox' }); });
+  document.querySelectorAll('[data-hugap]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try { const d = await houPost({ action:'houstonGapSeen', box: b.dataset.hugap, by: user.name }); if(!d || !d.success) throw new Error((d && d.error) || 'refusé');
+      (HUX.gaps || []).forEach(r => { if(r.box === b.dataset.hugap) r.seen = '✔'; }); render(); }
+    catch(e){ toast(e.message); b.disabled = false; }
+  });
+  if(houUnsent()) houFlush();
+  if(houUrl() && navigator.onLine && Date.now() - HUX.gapsAt > 120000) houLoadGaps();
+}
+async function houLoadGaps(){
+  HUX.gapsAt = Date.now();
+  try { const d = await houGet({ action:'houstonGaps', days: 120 }); if(d && d.success){ HUX.gaps = d.rows || []; if(V.s === 'hou') render(); } } catch(e){}
+}
+async function houReload(){
+  try {
+    const d = await houGet({ action:'houstonData' }); if(!d || !d.success) throw new Error((d && d.error) || 'refusé');
+    HU.lines = (d.lines || []).map(l => Object.assign(l, { sent: 1 }));
+    HU.buys = (d.purchases || []).map(b => ({ id: b.id, date: b.date, shop: b.shop, total: b.total, photoUrl: b.photo }));
+    HU.prods = {};
+    HU.lines.forEach(l => { HU.prods[bkey(l.barcode)] = { barcode: l.barcode, name: l.name, usd: l.usd, tax: l.tax, cost: l.cost, price: l.price, expiry: l.expiry, isNew: false }; });
+    houSave(); render(); toast('↻ ' + HU.lines.length + ' ligne(s) rechargée(s)');
+  } catch(e){ toast(e.message); }
+}
+
+// ── 🛍 magasin ──
+function houShopSheet(then){
+  let other = '';
+  openSheet(`<h3>🛍 Où achetez-vous ?</h3><div class="sub">Tout ce que vous scannez ensuite sera noté pour ce magasin.</div>
+    <div class="chips">${HOU_SHOPS.map(s => `<button data-shop="${esc(s)}">${esc(s)}</button>`).join('')}</div>
+    <input id="hsx" placeholder="Autre magasin : tapez son nom" style="width:100%;padding:13px;border-radius:12px;border:2px solid var(--line);font-size:17px;box-sizing:border-box">
+    <button class="go" id="hsok" style="margin-top:10px">Commencer</button><button class="ghost" id="hsno">Annuler</button>`, () => {
+    const pick = s => {
+      const b = { id: 'B' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), date: todayStr(), shop: s, total: null };
+      HU.buys.push(b); HU.shop = { id: b.id, shop: s }; houSave();
+      QUEUE.push({ kind:'hbuy', by: user.name, body: { id: b.id, date: b.date, shop: s, by: user.name } }); saveQueue(); flush();
+      closeSheet(); toast('🛍 ' + s); if(typeof then === 'function') then(); else render();
+    };
+    document.querySelectorAll('[data-shop]').forEach(x => x.onclick = () => pick(x.dataset.shop));
+    $('#hsx').oninput = e => { other = e.target.value.trim(); };
+    $('#hsok').onclick = () => { if(other.length < 2) return toast('Touchez un magasin ou tapez son nom.'); pick(other); };
+    $('#hsno').onclick = closeSheet;
+  });
+}
+function houTicketSheet(){
+  const B = HU.buys.find(b => b.id === (HU.shop && HU.shop.id)); if(!B) return;
+  let photo = '';
+  const draw = () => openSheet(`<h3>🧾 Ticket · ${esc(B.shop)}</h3><div class="sub">Total payé (taxe comprise). L’app compare avec ce que vous avez scanné.</div>
+    <input id="htt" inputmode="none" data-pad="dec" value="${B.total != null ? esc(B.total) : ''}" placeholder="ex. 1234.56" style="width:100%;font-size:30px;font-weight:800;text-align:center;padding:14px;margin:10px 0;box-sizing:border-box">
+    <button class="ghost" id="htp">${photo ? '✓ Photo prise — reprendre' : B.photoUrl || B.photo ? '📷 Photo déjà envoyée — en reprendre une' : '📷 Photo du ticket'}</button>
+    <button class="go" id="htok">Enregistrer</button><button class="ghost" id="htno">Annuler</button>`, () => {
+    $('#htp').onclick = () => { const v = $('#htt').value; houSnap(d => { photo = d; draw(); $('#htt').value = v; }); };
+    $('#htno').onclick = closeSheet;
+    $('#htok').onclick = () => {
+      const raw = $('#htt').value.replace(',', '.').trim(), t = raw === '' ? null : Number(raw);
+      if(raw !== '' && !(t >= 0)) return toast('Total illisible.');
+      B.total = t; if(photo) B.photo = 1; houSave();
+      QUEUE.push({ kind:'hbuy', by: user.name, body: Object.assign({ id: B.id, date: B.date, shop: B.shop, by: user.name, total: t == null ? '' : t }, photo ? { photo } : {}) });
+      saveQueue(); flush(); closeSheet(); render(); toast('🧾 Ticket enregistré');
+    };
+  });
+  draw();
+}
+// Photo du ticket : plus grande que les photos produit (1400 px) pour qu'on puisse la lire.
+function houSnap(cb){
+  const inp = $('#photoin'); inp.value = '';
+  inp.onchange = () => {
+    const f = inp.files && inp.files[0]; if(!f) return;
+    const img = new Image(), url = URL.createObjectURL(f);
+    img.onload = () => { const s = Math.min(1, 1400 / Math.max(img.width, img.height)), cv = document.createElement('canvas');
+      cv.width = Math.round(img.width * s); cv.height = Math.round(img.height * s); cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url);
+      cb(cv.toDataURL('image/jpeg', 0.7)); };
+    img.onerror = () => toast('Photo illisible. Réessayez.'); img.src = url;
+  };
+  inp.click();
+}
+function houSetSheet(){
+  openSheet(`<h3>⚙ Houston</h3>
+    <label class="sub" for="hbu">Budget total ($)</label><input id="hbu" inputmode="none" data-pad value="${esc(HU.budget)}" style="width:100%;font-size:24px;padding:12px;margin:6px 0 12px;box-sizing:border-box">
+    <label style="display:flex;gap:10px;align-items:center;font-weight:700;margin:6px 0 12px"><input type="checkbox" id="htx" ${HU.tax ? 'checked' : ''} style="width:24px;height:24px"> Ajouter la taxe du Texas (8,25 %) aux prix US par défaut</label>
+    <label class="sub" for="hul">Lien du script « LATEST - Houston » (…/exec)</label><input id="hul" value="${esc(ls('houston_url') || '')}" placeholder="${HOU_URL ? 'Lien partagé déjà connu — collez seulement pour le changer' : 'https://script.google.com/macros/s/…/exec'}" style="width:100%;padding:12px;margin:6px 0;box-sizing:border-box;font-size:14px">
+    <div class="sub" id="hst"></div>
+    <button class="go" id="hok">Enregistrer</button><button class="ghost" id="hping">Tester le lien</button><button class="ghost" id="hno">Fermer</button>`, () => {
+    $('#hno').onclick = closeSheet;
+    const save = () => { const b = Number($('#hbu').value.replace(/\s/g, '')); if(b > 0) HU.budget = b; HU.tax = $('#htx').checked;
+      const u = $('#hul').value.trim(); if(u && !/^https:\/\/script\.google(usercontent)?\.com\//.test(u)) { toast('Ce lien n’est pas un lien Apps Script.'); return false; }
+      ls('houston_url', u || null); houSave(); return true; };
+    $('#hok').onclick = () => { if(save()){ closeSheet(); render(); houFlush(); flush(); } };
+    $('#hping').onclick = async () => { if(!save()) return; $('#hst').textContent = 'Test…';
+      try { const d = await houGet({ action:'ping' }); $('#hst').textContent = d && d.success ? '✓ Le script Houston répond.' : '✗ ' + ((d && d.error) || 'réponse inattendue'); }
+      catch(e){ $('#hst').textContent = '✗ ' + e.message; } };
+  });
+}
+
+// ── 📦 emballer ──
+function hboxHTML(){
+  let h = '';
+  if(!HU.box){
+    h += `<div class="card" style="font-size:18px;font-weight:700">Scannez l’étiquette de la glacière (ou du carton) que vous remplissez.</div>
+      <div class="scanin"><input id="scan" autocomplete="off" placeholder="Étiquette GLACIÈRE 007…"><button id="ok">OK</button><button class="cam" id="cam" aria-label="Appareil photo">📷</button></div>`;
+    return h;
+  }
+  const items = {}; HU.lines.forEach(l => { if(l.box !== HU.box) return; const k = bkey(l.barcode); const x = items[k] = items[k] || { barcode: l.barcode, name: l.name, n: 0 }; x.n += l.qty; });
+  const list = Object.values(items).filter(x => x.n > 0), tot = list.reduce((a, x) => a + x.n, 0);
+  h += `<div class="card shelfhead"><div style="font-size:44px">${HU.box.startsWith('GL') ? '🧊' : HU.box.startsWith('VA') ? '🧳' : '📦'}</div><div><b>${esc(houBoxName(HU.box))}</b><span class="sub">${fmt(tot)} article(s) · ${HU.shop ? '🛍 ' + esc(HU.shop.shop) : 'aucun magasin choisi'}</span></div></div>
+    <div class="scanin"><input id="scan" autocomplete="off" placeholder="Scannez un article"><button id="ok">OK</button><button class="cam" id="cam" aria-label="Appareil photo">📷</button></div>`;
+  const L = HU.last && HU.prods[bkey(HU.last.barcode)];
+  if(L){
+    const n = houBoxQty(HU.box, L.barcode);
+    h += `<div class="last ${HUX.flash ? 'flash' : ''}"><div class="pic">${imgTag(imgOf(L.barcode), initials(L.name, L.barcode))}</div><div class="nm">${esc(L.name)}<br><small style="font-weight:600;color:var(--muted)">${usd$(L.cost)} → ${fmt(L.price)} F · ${esc(houExpTxt(L.expiry))}</small></div><div class="n">${n}</div></div>
+      <div style="display:flex;gap:8px"><button class="ghost" id="hm1" style="flex:1;margin:0">−1</button><button class="ghost" id="hmany" style="flex:1;margin:0">× Combien ?</button><button class="ghost" id="hedit" style="flex:1;margin:0">✏ Prix / date</button></div>`;
+  } else h += `<p class="sub" style="text-align:center;margin:24px 0">Scannez le premier article. La 1re fois, une petite fiche demande le prix US et la date.</p>`;
+  if(list.length) h += `<div class="sect" style="margin-top:14px">Dans ${esc(houBoxName(HU.box))}</div><div class="card" style="padding:4px 10px">` + list.reverse().map(x =>
+    `<div class="rq"><div>${esc(x.name)}<small>${esc(x.barcode)}</small></div><b style="font-size:20px">${x.n}</b></div>`).join('') + `</div>`;
+  return h;
+}
+function bindHbox(){
+  $('#foot').innerHTML = `<div class="foot"><button class="ghost" id="hchg">Autre contenant</button><button class="go ok" id="hdone">Terminé ✔</button></div>`;
+  HUX.flash = false;
+  const inp = $('#scan');
+  inp.onkeydown = e => { if(e.key === 'Enter'){ e.preventDefault(); const v = inp.value; inp.value = ''; houTake(v); } };
+  $('#ok').onclick = () => { const v = inp.value; inp.value = ''; houTake(v); inp.focus({ preventScroll: true }); };
+  CAM_ROUTE = (code, fc) => houTake(code, fc);
+  $('#cam').onclick = () => openCamera(null, false, true);
+  $('#hchg').onclick = () => { HU.box = ''; houSave(); render(); toast('Scannez l’étiquette du contenant suivant.'); };
+  $('#hdone').onclick = () => { houFlush(); history.back(); };
+  const L = HU.last && HU.prods[bkey(HU.last.barcode)];
+  if(L){
+    $('#hm1').onclick = () => { if(houBoxQty(HU.box, L.barcode) <= 0) return; houAdd(L.barcode, -1); render(); toast('−1 ' + L.name); };
+    $('#hmany').onclick = () => houManySheet(L);
+    $('#hedit').onclick = () => houProdSheet(L.barcode, true);
+  }
+  if(!camIsOpen()) setTimeout(() => inp.focus({ preventScroll: true }), 50);
+}
+function houTake(raw, fromCam){
+  if(document.querySelector('.sheetbg')){ if(fromCam) camOk('Finissez d’abord la fiche', true); return; }
+  raw = fixAzerty(raw); if(!raw) return;
+  const bx = houBox(raw);
+  if(bx){
+    HU.box = bx.code; HU.last = null; houSave(); beep(true);
+    if(camIsOpen()) camOk('📦 ' + bx.kind + ' ' + bx.n); else toast(bx.kind + ' ' + bx.n + ' : scannez les articles');
+    render(); return;
+  }
+  const code = aliasOf(raw);
+  if(!/^\d{4,20}$/.test(code)){ beep(false); if(camIsOpen()) camOk('Code illisible', true); else toast('Code illisible. Rescannez. (reçu : « ' + scanShow(code) + ' »)'); return; }
+  if(!fromCam && scanDup(code)) return;
+  if(!HU.box){ beep(false); if(camIsOpen()) camOk('D’abord l’étiquette du contenant', true); else toast('Scannez d’abord l’étiquette de la glacière.'); return; }
+  const p = HU.prods[bkey(code)];
+  if(p){ houAdd(code, 1); HUX.flash = true; beep(true); if(camIsOpen()) camOk('✓ ' + p.name + ' · ' + houBoxQty(HU.box, code)); render(); return; }
+  houProdSheet(code, false);
+}
+function houManySheet(L){
+  const cur = houBoxQty(HU.box, L.barcode);
+  openSheet(`<h3>× Combien ?</h3><div class="sub">${esc(L.name)} — combien en tout dans ${esc(houBoxName(HU.box))} ?</div>
+    <div class="numin"><button id="hqm">−</button><input id="hq" type="text" inputmode="none" data-pad value="${cur}"><button id="hqp">+</button></div>
+    <button class="go" id="hqok">OK</button><button class="ghost" id="hqno">Annuler</button>`, () => {
+    const q = $('#hq'), v = () => Math.max(0, parseInt(q.value, 10) || 0);
+    $('#hqm').onclick = () => { q.value = Math.max(0, v() - 1); }; $('#hqp').onclick = () => { q.value = v() + 1; };
+    $('#hqno').onclick = closeSheet;
+    $('#hqok').onclick = () => { const d = v() - cur; if(d) houAdd(L.barcode, d); closeSheet(); render(); toast(L.name + ' : ' + v() + ' dans ' + houBoxName(HU.box)); };
+  }, true);
+}
+// Fiche d'un produit (1er scan, ou ✏ Prix / date)
+function houProdSheet(code, edit){
+  const k = bkey(code), p0 = HU.prods[k], known = nameOf(code), cur = storePrice(code, 'Store 1') || storePrice(code, 'Store 2');
+  const F = { name: p0 ? p0.name : known || '', tax: p0 ? p0.tax : HU.tax, keep: !!cur, none: p0 ? p0.expiry === 'none' : false, photo: null, cands: [], photos: [], look: !known && !p0 };
+  if(navigator.vibrate) beep(true);
+  const html = () => `<h3>${known || p0 ? esc(F.name) : '🆕 Nouveau produit'}</h3><div class="sub num">${esc(code)}${cur ? ' · en caisse ' + fmt(cur) + ' F' : known ? ' · sans prix en caisse' : ''}</div>
+    ${known || (p0 && !p0.isNew) ? '' : `<input id="hfn" value="${esc(F.name)}" placeholder="Marque – Produit – Taille" style="width:100%;padding:13px;border-radius:12px;border:2px solid var(--line);font-size:17px;margin-top:8px;box-sizing:border-box">
+      <div id="hfc" class="chips">${F.look ? '<span class="sub">🔎 Recherche du nom…</span>' : ''}</div>`}
+    <label class="sub" for="hfu" style="display:block;margin-top:10px">Prix sur l’étiquette US ($, pour 1)</label>
+    <input id="hfu" inputmode="none" data-pad="dec" value="${p0 ? esc(p0.usd) : ''}" placeholder="ex. 12.98" style="width:100%;font-size:28px;font-weight:800;text-align:center;padding:12px;margin:6px 0;box-sizing:border-box">
+    <label style="display:flex;gap:10px;align-items:center;font-weight:700"><input type="checkbox" id="hft" ${F.tax ? 'checked' : ''} style="width:24px;height:24px"> + taxe 8,25 %</label>
+    <div class="notice ok" id="hfi" style="margin:10px 0">Tapez le prix US.</div>
+    ${cur ? `<div class="tabs" id="hfk"><button data-keep="1" class="${F.keep ? 'on' : ''}">Garder ${fmt(cur)} F</button><button data-keep="0" class="${F.keep ? '' : 'on'}" id="hfk0">Prix conseillé</button></div>` : ''}
+    <div id="hfpw" ${cur && F.keep ? 'hidden' : ''}><label class="sub" for="hfp">Prix de vente (F CFA)</label>
+    <input id="hfp" inputmode="none" data-pad value="${p0 && !(cur && p0.price === cur) ? esc(p0.price) : ''}" style="width:100%;font-size:26px;font-weight:800;text-align:center;padding:12px;margin:6px 0;box-sizing:border-box"></div>
+    <label class="sub" for="hfe" style="display:block;margin-top:8px">Date de péremption (MMAA, ex. 0328 = mars 2028)</label>
+    <input id="hfe" inputmode="none" data-pad value="${p0 && p0.expiry && p0.expiry !== 'none' ? esc(p0.expiry.replace(/\D/g, '')) : ''}" ${F.none ? 'disabled' : ''} style="width:100%;font-size:22px;text-align:center;padding:12px;margin:6px 0;box-sizing:border-box">
+    <button class="ghost" id="hfnone" style="margin:4px 0 0;padding:12px;${F.none ? 'background:var(--plum);color:#fff' : ''}">∞ Ne périme pas</button>
+    <div class="sub" id="hfes" style="min-height:20px"></div>
+    ${edit ? '' : `<div class="sub" style="margin-top:6px">Combien dans ${esc(houBoxName(HU.box))} ?</div><div class="numin"><button id="hqm">−</button><input id="hq" type="text" inputmode="none" data-pad value="1"><button id="hqp">+</button></div>`}
+    <button class="go ok" id="hfok">${edit ? 'Enregistrer' : '✔ Ajouter'}</button><button class="ghost" id="hfno">Annuler</button>`;
+  const calc = () => {
+    const u = Number(String($('#hfu').value).replace(',', '.')), c = u > 0 ? houCost(u, F.tax) : 0, s = c ? houSugg(c) : 0, pe = $('#hfp');
+    $('#hfi').innerHTML = c ? `Coût ${F.tax ? 'avec taxe' : 'sans taxe'} : <b>${usd$(c)}</b> → prix conseillé : <b>${fmt(s)} F</b>` + (cur ? ` · en caisse : <b>${fmt(cur)} F</b>` : '') : 'Tapez le prix US.';
+    if(pe && s && (pe.dataset.auto === '1' || !pe.value)){ pe.value = s; pe.dataset.auto = '1'; }
+    return { u, c, s };
+  };
+  const expShow = () => { const e = $('#hfe'), st = $('#hfes'); if(F.none){ st.innerHTML = '<b>∞ ne périme pas</b>'; return; } const r = houExp(e.value);
+    st.innerHTML = !e.value ? 'Vide = date plus tard (à la réception)' : r ? '<b style="color:var(--ok)">✓ ' + r + '</b>' : '<b style="color:var(--bad)">date ?</b>'; };
+  const bind = () => {
+    calc(); expShow();
+    $('#hfu').oninput = calc;
+    $('#hft').onchange = e => { F.tax = e.target.checked; calc(); };
+    const pe = $('#hfp'); if(pe) pe.oninput = () => { pe.dataset.auto = '0'; };
+    document.querySelectorAll('[data-keep]').forEach(b => b.onclick = () => { F.keep = b.dataset.keep === '1'; document.querySelectorAll('[data-keep]').forEach(x => x.classList.toggle('on', x === b)); $('#hfpw').hidden = F.keep; calc(); });
+    $('#hfe').oninput = expShow;
+    $('#hfnone').onclick = () => { F.none = !F.none; $('#hfe').disabled = F.none; $('#hfnone').style.cssText = 'margin:4px 0 0;padding:12px;' + (F.none ? 'background:var(--plum);color:#fff' : ''); expShow(); };
+    const q = $('#hq'); if(q){ const v = () => Math.max(1, parseInt(q.value, 10) || 1); $('#hqm').onclick = () => { q.value = Math.max(1, v() - 1); }; $('#hqp').onclick = () => { q.value = v() + 1; }; }
+    const nm = $('#hfn'); if(nm) nm.oninput = () => { F.name = nm.value; };
+    drawCands();
+    $('#hfno').onclick = () => { closeSheet(); if(!edit) toast('Pas ajouté. Rescannez-le quand vous voulez.'); };
+    $('#hfok').onclick = save;
+    setTimeout(() => { const f = $('#hfn') && !$('#hfn').value ? $('#hfn') : $('#hfu'); if(f && !camIsOpen()) f.focus(); }, 60);
+  };
+  const drawCands = () => {
+    const host = $('#hfc'); if(!host) return;
+    if(F.look){ host.innerHTML = '<span class="sub">🔎 Recherche du nom…</span>'; return; }
+    host.innerHTML = F.cands.map((x, i) => `<button data-hc="${i}" style="text-align:left">${esc(x.name)}</button>`).join('')
+      + (F.photos.length ? '<div style="display:flex;gap:8px;width:100%;overflow-x:auto">' + F.photos.map((p, i) => `<button data-hp="${i}" style="padding:2px;border-radius:12px;${F.photo === i ? 'border-color:var(--plum);border-width:3px' : ''}"><img src="${esc(p.thumb || p.img)}" alt="" style="width:72px;height:72px;object-fit:contain;background:#fff;border-radius:10px" onerror="this.parentNode.remove()"></button>`).join('') + '</div>' : '')
+      + (!F.cands.length && !F.photos.length ? '<span class="sub">Aucun nom trouvé : tapez-le.</span>' : '');
+    host.querySelectorAll('[data-hc]').forEach(b => b.onclick = () => { F.name = F.cands[+b.dataset.hc].name; const n = $('#hfn'); if(n) n.value = F.name; $('#hfu').focus(); });
+    host.querySelectorAll('[data-hp]').forEach(b => b.onclick = () => { F.photo = +b.dataset.hp; drawCands(); });
+  };
+  const save = () => {
+    const name = (F.name || '').replace(/\s+/g, ' ').trim();
+    if(name.length < 3) return toast('Tapez le nom du produit.');
+    const { u, c, s } = calc();
+    if(!(u > 0)) return toast('Tapez le prix US.');
+    let price = cur && F.keep ? cur : Math.round(Number(String(($('#hfp') || {}).value || s).replace(/\s/g, '')));
+    if(!(price > 0)) return toast('Tapez le prix de vente.');
+    let expiry = '';
+    if(F.none) expiry = 'none';
+    else if($('#hfe').value){ expiry = houExp($('#hfe').value); if(!expiry) return toast('Date illisible : MMAA (ex. 0328) ou JJMMAA, ou videz la case.'); }
+    const isNew = !known && !(p0 && !p0.isNew);
+    const ph = F.photo != null ? F.photos[F.photo] : null;
+    const p = { barcode: String(code), name, usd: houR2(u), tax: F.tax, cost: c, price, expiry, isNew, at: new Date().toISOString() };
+    HU.prods[k] = p;
+    // Liste des produits (caisse) : nouveau → ajouté avec son prix ; connu → prix changé seulement si choisi ; coût toujours.
+    const setPrice = !isNew && price !== cur;
+    const prev = QUEUE.find(o => o.kind === 'hprod' && bkey(o.body.barcode) === k && !o.added);
+    const body = { barcode: String(code), name, price, isNew, setPrice, cost: c, shop: HU.shop ? HU.shop.shop : '', photo: ph ? { img: ph.img || ph.thumb, thumb: ph.thumb || ph.img } : (prev && prev.body.photo) || null };
+    if(prev){ prev.body = body; delete prev.priced; delete prev.costed; delete prev.err; delete prev.told; }
+    else if(!p0 || setPrice || p0.cost !== c || p0.name !== name || isNew) QUEUE.push({ kind:'hprod', by: user.name, body });
+    if(DATA && DATA.names){ DATA.names[k] = name; ls('es_cache', JSON.stringify(DATA)); }
+    if(PRICES && PRICES.products){ const r = PRICES.products[k] || [name, '', '', '', String(code)]; if(isNew || setPrice){ r[1] = price; r[2] = price; r[3] = price; } r[0] = name; PRICES.products[k] = r; ls('es_prices', JSON.stringify(PRICES)); }
+    saveQueue();
+    const qn = Math.max(1, parseInt(($('#hq') || {}).value, 10) || 1);
+    // lignes pas encore envoyées de ce produit : nouveau prix / date
+    HU.lines.forEach(l => { if(!l.sent && bkey(l.barcode) === k){ l.name = name; l.usd = p.usd; l.tax = p.tax; l.cost = c; l.price = price; l.expiry = expiry; } });
+    closeSheet();
+    if(!edit) houAdd(code, qn);
+    else { HU.last = { barcode: String(code), at: Date.now() }; houSave(); }
+    HUX.flash = true; beep(true); if(camIsOpen()) camOk('✓ ' + name); render(); flush();
+  };
+  openSheet(html(), bind, true);
+  // nom + photos en ligne pour un nouveau code (même recherche que la Fiche rapide de la caisse)
+  if(F.look){
+    const pos = posLink();
+    if(!pos.url || !navigator.onLine){ F.look = false; drawCands(); return; }
+    post2(pos.url, { key: pos.key, action:'listScan', list: 'Houston ' + todayStr(), barcode: String(code), known: false, name: '', by: user.name })
+      .then(r => { F.look = false; if(r && r.nc){ F.cands = (r.nc.sugg || []).slice(0, 4); F.photos = (r.nc.photos || []).slice(0, 4); if(r.nc.name && !F.name){ F.name = r.nc.name; const n = $('#hfn'); if(n && !n.value) n.value = F.name; } } drawCands(); })
+      .catch(() => { F.look = false; drawCands(); });
+  }
+}
 
 // ── démarrage ───────────────────────────────────────────
 (function start(){

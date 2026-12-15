@@ -2022,6 +2022,7 @@ function unitHTML(){
   const n = R.lines.reduce((a, l) => a + l.qty, 0);
   return `<div class="countbar"><div class="scanin"><input id="scan" inputmode="numeric" autocomplete="off" placeholder="Scannez un article" aria-label="Code-barres"><button type="button" class="okb" data-scanok aria-label="Valider le code tapé">OK</button><button id="camb" aria-label="Scanner avec l'appareil photo">📷</button></div>
     <div class="hint">Chaque scan ajoute 1. Touchez un produit pour changer sa date.</div></div>
+    ${houCmpHTML(R, false)}
     ${R.lines.length ? lastCard(R.lines[0].barcode, R.lines[0].name, R.lines.filter(x => bkey(x.barcode) === bkey(R.lines[0].barcode)).reduce((a, x) => a + x.qty, 0), ' · ' + expBadge(R.lines[0])) : ''}
     <div class="sect" style="margin-top:6px">${R.lines.length} ligne(s) · ${fmt(n)} article(s)</div>
     <div class="list">${R.lines.length ? R.lines.map((l, i) => `<div class="citem ${i === 0 && R.flash ? 'flash' : ''}">${thumb(l.barcode, l.name)}<div class="nm" data-line="${i}" role="button" tabindex="0"><strong>${esc(l.name || 'Produit inconnu')}</strong><small class="num">${esc(l.barcode)}</small> ${expBadge(l)}${l.name ? '' : `<input data-rname="${i}" placeholder="Nom du produit (obligatoire)" value="${esc(l.pendingName || '')}">`}${nsHTML(l)}</div>
@@ -2098,10 +2099,69 @@ function openUnitSheet(aid){
 // 🏷 Box labels (12 Nov 2026): « CARTON 007 » = Code 128 CT007, « GLACIÈRE 007 » = GL007
 // (printed on the 50×47 roll, stuck on each box as it goes into the warehouse).
 // Scanning one starts that box: no number to type, no Glacière/Carton choice.
+// 15 déc. : aussi VALISE (VA), SAC (SC), BAC (BX) — étiquettes imprimées pour le container de Houston.
+const HOU_KIND = { GL:'Glacière', CT:'Carton', VA:'Valise', SC:'Sac', BX:'Bac' };
 function unitFromLabel(raw){
-  const m = /^(CT|GL)0*(\d{1,4})$/i.exec(String(raw || '').trim().replace(/[\s-]/g, ''));
-  return m ? { kind: m[1].toUpperCase() === 'GL' ? 'Glacière' : 'Carton', unit: String(Number(m[2])) } : null;
+  const m = /^(CT|GL|VA|SC|BX)0*(\d{1,4})$/i.exec(String(raw || '').trim().replace(/[\s-]/g, ''));
+  return m ? { kind: HOU_KIND[m[1].toUpperCase()], unit: String(Number(m[2])) } : null;
 }
+// ══════════════════════════════════════════════════════════════════
+//  🧳 HOUSTON → RÉCEPTION (15 déc. 2026)
+//  À Houston, 1981 scanne chaque article dans sa glacière (Empire Staff → 🧳 Houston ; script
+//  « LATEST - Houston »). Ici, en vidant la glacière : on voit ce qui a été emballé, la date de
+//  péremption tapée à Houston est reprise (pas besoin de la redemander), un article qui n'était pas
+//  dans cette glacière est signalé, et à « Terminer » les écarts partent au script Houston
+//  (onglet « Houston — Réception ») — 1981 les voit dans Empire Staff → 🧳 Houston.
+// ══════════════════════════════════════════════════════════════════
+const HOU_PRE = { 'Glacière':'GL', 'Carton':'CT', 'Valise':'VA', 'Sac':'SC', 'Bac':'BX' };
+let HOU_URL = '', HP = lsj('s1981_hpacked', null), HPQ = lsj('s1981_hq', []), hpBusy = false;
+(async () => { try { const r = await fetch('houston.json?t=' + Date.now(), { cache:'no-store' }); if(r.ok){ const d = await r.json(); if(d && d.url) HOU_URL = d.url; } } catch(e){} houRecvFlush(); })();
+function houUrl(){ return ls('houston_url') || HOU_URL; }
+function houBoxCode(r){ const p = r && HOU_PRE[r.kind]; return p && /^\d{1,4}$/.test(String(r.unit)) ? p + String(Number(r.unit)).padStart(3, '0') : ''; }
+function houPackedFor(r){ const c = houBoxCode(r); return c && HP && HP.boxes && HP.boxes[c] ? HP.boxes[c] : null; }
+async function houLoadPacked(force){
+  const u = houUrl(); if(!u || hpBusy || !KEY) return;
+  if(!force && HP && Date.now() - HP.at < 10 * 60000) return;
+  hpBusy = true;
+  try { const r = await fetch(u + (u.includes('?') ? '&' : '?') + new URLSearchParams({ key: KEY, action:'houstonPacked' }), { cache:'no-store' }); const d = await r.json();
+    if(d && d.success){ HP = { at: Date.now(), boxes: d.boxes || {} }; ls('s1981_hpacked', JSON.stringify(HP)); if(VIEW.screen === 'unit') render(); } } catch(e){}
+  hpBusy = false;
+}
+// Emballé vs déjà scanné dans la glacière en cours.
+function houCompare(r){
+  const pk = houPackedFor(r); if(!pk) return null;
+  const got = {}; r.lines.forEach(l => { const k = bkey(l.barcode); got[k] = (got[k] || 0) + l.qty; });
+  const miss = [], extra = [];
+  pk.forEach(p => { const g = got[bkey(p.barcode)] || 0; if(g < p.qty) miss.push({ name: p.name, n: p.qty - g }); });
+  const pkSet = {}; pk.forEach(p => pkSet[bkey(p.barcode)] = p.qty);
+  r.lines.forEach(l => { const k = bkey(l.barcode); if(pkSet[k] == null){ if(!extra.find(x => x.k === k)) extra.push({ k, name: l.name || l.barcode, n: got[k] }); } else if(got[k] > pkSet[k] && !extra.find(x => x.k === k)) extra.push({ k, name: l.name || l.barcode, n: got[k] - pkSet[k] }); });
+  return { packed: pk.reduce((a, p) => a + p.qty, 0), got: r.lines.reduce((a, l) => a + l.qty, 0), miss, extra };
+}
+function houCmpHTML(r, full){
+  const c = houCompare(r); if(!c) return '';
+  const ok = !c.miss.length && !c.extra.length;
+  let h = `<div class="hint" style="margin:8px 0;padding:10px;border-radius:12px;background:${ok ? 'var(--ok-soft, #e7f6ec)' : 'var(--warn-soft, #fff4e0)'}">🧳 Emballé à Houston : <b>${fmt(c.packed)}</b> · déballé : <b>${fmt(c.got)}</b>${ok ? ' · ✓ tout y est' : ''}`;
+  if(full && !ok){
+    if(c.miss.length) h += '<br><b>Manque :</b> ' + c.miss.slice(0, 12).map(x => esc(x.name) + ' ×' + x.n).join(', ') + (c.miss.length > 12 ? '…' : '');
+    if(c.extra.length) h += '<br><b>En plus :</b> ' + c.extra.slice(0, 8).map(x => esc(x.name) + ' ×' + x.n).join(', ') + (c.extra.length > 8 ? '…' : '');
+    h += '<br><small>Recherchez d’abord dans la glacière. Ce qui manque encore part à 1981 (🧳 Houston → Écarts).</small>';
+  }
+  return h + '</div>';
+}
+function houRecvQueue(r){
+  const c = houBoxCode(r); if(!c || !houPackedFor(r) || !user) return;
+  const m = {}; r.lines.forEach(l => { const k = bkey(l.barcode); m[k] = m[k] || { barcode: String(l.barcode), name: l.name || '', got: 0 }; m[k].got += l.qty; });
+  HPQ.push({ opId: rid('hr'), box: c, by: user.name, lines: Object.values(m) }); ls('s1981_hq', JSON.stringify(HPQ)); houRecvFlush();
+}
+async function houRecvFlush(){
+  const u = houUrl(); if(!u || !HPQ.length || !KEY) return;
+  for(const o of HPQ.slice()){
+    try { const r = await fetch(u, { method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ key: KEY, action:'houstonReceived' }, o)) }); const d = await r.json();
+      if(d && (d.success || /manquant/i.test(d.error || ''))){ HPQ = HPQ.filter(x => x !== o); ls('s1981_hq', JSON.stringify(HPQ)); if(d.gaps && d.gaps.length) toast('🧳 ' + o.box + ' : ' + d.gaps.length + ' écart(s) envoyé(s) à 1981'); }
+      else break; } catch(e){ break; }
+  }
+}
+window.addEventListener('online', () => houRecvFlush());
 function startUnitFromLabel(aid, raw){
   const a = arrival(aid); if(!a) return;
   const u = unitFromLabel(raw);
@@ -2118,7 +2178,9 @@ function knownDate(k){
   if(NOEXP.has(k)) return { mode:'none', expiry:'', solde:false };
   const a = arrival(R.aid);
   const l = a && a.lines.find(x => bkey(x[2]) === k && x[5] !== 'later');
-  return l ? { mode: l[5], expiry: l[6], solde: !!l[7] } : null;
+  if(l) return { mode: l[5], expiry: l[6], solde: !!l[7] };
+  const hp = (houPackedFor(R) || []).find(x => bkey(x.barcode) === k && x.expiry);   // date tapée à Houston
+  return hp ? (hp.expiry === 'none' ? { mode:'none', expiry:'', solde:false } : { mode:'date', expiry: hp.expiry, solde:false }) : null;
 }
 function setLineDate(i, r, forProduct){
   const l = R.lines[i]; if(!l) return;
@@ -2141,11 +2203,14 @@ function recvScan(raw){
   const kd = knownDate(k);
   const l = { barcode: code, name: productName(code), qty: 1, mode: kd ? kd.mode : 'later', expiry: kd ? kd.expiry : '', solde: kd ? !!kd.solde : false, active: true };
   R.lines.unshift(l); R.flash = true; beep(true); saveRecv(); render();
+  const hpk = houPackedFor(R);
+  if(hpk && !hpk.some(x => bkey(x.barcode) === k)) toast('⚠ Pas emballé dans ' + R.kind.toLowerCase() + ' ' + R.unit + ' à Houston');
   if(!l.name) nsWant(code);
   if(!kd) openDatePanel(l.name, code, null, r => setLineDate(R.lines.indexOf(l), r));
 }
 function bindUnit(){
   const inp = $('#scan'); if(!inp) return;
+  if(houBoxCode(R)) houLoadPacked(!houPackedFor(R) && (!HP || Date.now() - HP.at > 60000));
   R.flash = false;
   const focus = () => { if(!document.querySelector('[data-rname]:focus') && $('#sheet').hidden) inp.focus({ preventScroll: true }); };
   inp.onkeydown = e => { if(e.key === 'Enter'){ e.preventDefault(); recvScan(inp.value); inp.value = ''; } };
@@ -2202,6 +2267,7 @@ function finishUnit(){
     openSheet(`<h3>Terminer ${esc(R.kind.toLowerCase())} ${esc(R.unit)} ?</h3><div class="sub">${esc(R.aname)}</div>
       <div class="where"><div class="here"><span>${prods} produit(s)</span><b class="num">${fmt(n)} article(s)</b></div>
       <div><span>📅 avec date</span><b>${c.date}</b></div><div><span>∞ ne périme pas</span><b>${c.none}</b></div><div><span>⏭ date plus tard</span><b>${c.later}</b></div></div>
+      ${houCmpHTML(R, true)}
       ${isCooler ? `<label class="chk"><input type="checkbox" id="fsell" ${sell ? 'checked' : ''}> La glacière vide est à vendre (elle entre dans le stock de l’Entrepôt)</label>
       ${sell ? `<label class="f" for="fcb">Code-barres de la glacière</label><input class="t num" id="fcb" inputmode="numeric" autocomplete="off" value="${esc(cbc)}" placeholder="Scannez le code de la glacière">
       ${cbc && !productName(cbc) ? `<label class="f" for="fcn">Nom de cette glacière (nouveau produit)</label><input class="t" id="fcn" value="${esc(cname)}" placeholder="ex. Glacière Igloo 48 L">` : cbc ? `<div class="sub">${esc(productName(cbc))}</div>` : '<div class="sub">Sans code-barres ? Laissez vide : ajoutez-la plus tard avec ＋ dans l’Entrepôt une fois l’étiquette imprimée.</div>'}` : ''}` : ''}
@@ -2222,6 +2288,7 @@ function finishUnit(){
         cooler: sell && cbc ? { barcode: cbc, name: productName(cbc) || cname } : null,
         lines: R.lines.map((l, i) => ({ lineId: opId + '-' + i, barcode: l.barcode, name: l.name, qty: l.qty, mode: l.mode === 'date' && !l.expiry ? 'later' : l.mode, expiry: l.expiry || '', solde: !!l.solde })) };
       const aid = R.aid, label = R.kind + ' ' + R.unit;
+      houRecvQueue(R);
       R = null; saveRecv(); closeSheet();
       queueRecv('recvunit', body, label + ' enregistrée · ' + fmt(n) + ' article(s) dans l’Entrepôt');
       VIEW = { screen:'arrival', aid }; history.replaceState(VIEW, ''); render();
