@@ -176,6 +176,7 @@ body.camdock{padding-top:38vh}
 .vtab{width:100%;border-collapse:collapse;font-size:15px;margin:8px 0}
 .vtab th,.vtab td{padding:7px 4px;border-bottom:1px solid var(--line);text-align:center}
 .vtab th:first-child,.vtab td:first-child{text-align:left}
+.vtab td small{display:block;font-size:11px;font-weight:600;color:var(--muted,#888)}
 .vtab td.diff{background:var(--warn-soft);font-weight:800;color:var(--warn)}
 .badge{display:inline-block;padding:3px 9px;border-radius:99px;font-size:13px;font-weight:800}
 .badge.ok{background:var(--ok-soft);color:var(--ok)}
@@ -1017,7 +1018,7 @@ async function loadVal(){
   } catch(e){ VAL.err = /fetch|Network|Load failed/i.test(e.message) ? 'Pas de réseau.' : e.message; }
   VAL.busy = false; render();
 }
-const ST_BADGE = { '1er comptage': ['wait', '1 seul comptage'], 'Concordant': ['ok', '✔ 2 comptages identiques'], 'Écart': ['warn', '⚠ 2 comptages différents'] };
+const ST_BADGE = { '1er comptage': ['wait', '1 seul comptage'], 'Concordant': ['ok', '✔ 2 comptages d’accord (ventes déduites)'], 'Écart': ['warn', '⚠ 2 comptages différents'] };
 function valHTML(){
   if(!isAdmin()) return '<p class="sub">Réservé aux codes Admin.</p>';
   let h = `<button class="ghost" data-act="vre" style="margin:0 0 12px">↻ Rafraîchir</button>`;
@@ -1042,7 +1043,7 @@ function valHTML(){
     const trs = rows.map(r => {
       const dd = dec[r.k], on = !dd && !!tick[r.k];
       const last = dd ? `<td class="dec">✔ ${dd.qty}<small>${esc(dd.now ? 'vous' : dd.from)}</small></td>` : `<td class="tk"><input type="checkbox" data-tk="${gi}|${esc(r.k)}" ${on ? 'checked' : ''} ${BULK.on ? 'disabled' : ''} aria-label="À vérifier"></td>`;
-      return `<tr class="${dd ? 'decided' : on ? 'ticked' : ''}"><td class="pn" data-pc="${gi}|${esc(r.k)}">${r.src ? `<img class="mini" src="${esc(r.src)}" alt="">` : ''}${esc(r.name || r.k)}${bcHTML(r.bc)}</td>${r.v.map(x => `<td class="${r.diff ? 'diff' : ''}">${x}</td>`).join('')}<td class="sub">${r.now}</td>${last}</tr>`;
+      return `<tr class="${dd ? 'decided' : on ? 'ticked' : ''}"><td class="pn" data-pc="${gi}|${esc(r.k)}">${r.src ? `<img class="mini" src="${esc(r.src)}" alt="">` : ''}${esc(r.name || r.k)}${bcHTML(r.bc)}</td>${r.v.map((x, ci) => `<td class="${r.diff ? 'diff' : ''}">${x}${ci === 0 && r.sold ? `<small>−${r.sold} vendu${r.sold > 1 ? 's' : ''}</small>` : ''}</td>`).join('')}<td class="sub">${r.now}</td>${last}</tr>`;
     }).join('');
     const nTick = rows.filter(r => tick[r.k] && !dec[r.k]).length, nRest = rows.length - nTick;
     const restDiff = cs.length === 2 && rows.some(r => !tick[r.k] && !dec[r.k] && r.diff);
@@ -1160,7 +1161,10 @@ function groupRows(g){
   const qty = (c, k) => c.items.filter(it => bkey(it.barcode) === k).reduce((a, it) => a + (Number(it.count) || 0), 0);
   return Object.keys(keys).sort((a, b2) => String(name[a] || a).localeCompare(String(name[b2] || b2))).map(k => {
     const v = cs.map(c => qty(c, k)), now = (g.now || {})[k] || 0;
-    return { k, bc: raw[k] || k, name: name[k], v, now, diff: cs.length === 2 && v[0] !== v[1], src: pic[k] || imgOf(k) };
+    // 15 déc. : ventes faites entre les 2 comptages, enlevées du 1er avant de comparer.
+    const sold = cs.length === 2 ? ((g.sold || {})[k] || 0) : 0, multi = !!(g.multi || {})[k], low = Math.max(0, v[0] - sold);
+    const diff = cs.length === 2 && (multi ? (v[1] < low || v[1] > v[0]) : v[1] !== low);
+    return { k, bc: raw[k] || k, name: name[k], v, now, sold, diff, src: pic[k] || imgOf(k) };
   });
 }
 // Cochés d'office : les produits où les 2 comptages diffèrent, et ceux en stock que personne n'a trouvés.
