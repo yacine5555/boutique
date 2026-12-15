@@ -403,6 +403,9 @@ function driveThumb(id){ return id ? 'https://drive.google.com/thumbnail?id=' + 
 function photoData(lid){ const q = QUEUE.find(o => o.kind === 'photo' && o.lid === lid); return q ? q.dataUrl : ''; }
 function initials(name, bc){ const w = String(name || '').replace(/[^A-Za-zÀ-ÿ0-9 ]/g, ' ').split(/\s+/).filter(Boolean); return w.length ? (w[0][0] + (w[1] ? w[1][0] : '')).toUpperCase() : String(bc || '').slice(-2); }
 function picOf(it){ return localPhoto(it) || imgOf(it.barcode); }
+// 📷 Photos pendant le comptage d'étagère (produits sans photo + produits inconnus).
+// 15 déc. 2026 : coupé à la demande de 1981 (trop lent). Remettre à true pour les réactiver.
+const COUNT_PHOTOS = false;
 function imgTag(src, fallback){ return src ? `<img src="${esc(src)}" alt="" loading="lazy" onerror="this.replaceWith(document.createTextNode('${esc(fallback)}'))">` : esc(fallback); }
 
 // ── réseau ──────────────────────────────────────────────
@@ -813,11 +816,11 @@ function countHTML(){
     <div class="scanin"><input id="scan" inputmode="numeric" autocomplete="off" placeholder="Scannez un article"><button id="ok">OK</button><button class="cam" id="cam" aria-label="Appareil photo">📷</button></div>`;
   if(C.items.length){
     const it = C.items[0], src = picOf(it);
-    h += `<div class="last ${C.flash ? 'flash' : ''}"><div class="pic">${imgTag(src, initials(it.name, it.barcode))}</div><div class="nm">${esc(it.name || 'Produit inconnu')}${!src ? `<br><button class="photo-btn" data-ph="0">📷 Prendre la photo</button>` : ''}</div><div class="n">×${it.count}</div></div>`;
+    h += `<div class="last ${C.flash ? 'flash' : ''}"><div class="pic">${imgTag(src, initials(it.name, it.barcode))}</div><div class="nm">${esc(it.name || 'Produit inconnu')}${!src && COUNT_PHOTOS ? `<br><button class="photo-btn" data-ph="0">📷 Prendre la photo</button>` : ''}</div><div class="n">×${it.count}</div></div>`;
   }
   // Total d'articles caché : l'employé le compte lui-même à la fin (vérification).
   h += `<div class="sect">${C.items.length} produit(s) scanné(s)</div>`;
-  h += C.items.length ? `<div class="card" style="padding:4px 8px">` + C.items.map((it, i) => { const src = picOf(it); return `<div class="row"><span class="th">${imgTag(src, initials(it.name, it.barcode))}</span><div class="nm">${esc(it.name || 'Produit inconnu')}<small>${esc(it.barcode)}</small>${!src ? `<button class="photo-btn" data-ph="${i}">📷 Photo</button>` : ''}</div><div class="qty"><button data-dec="${i}" aria-label="Moins">−</button><b>${it.count}</b><button data-inc="${i}" aria-label="Plus">+</button></div></div>`; }).join('') + `</div>`
+  h += C.items.length ? `<div class="card" style="padding:4px 8px">` + C.items.map((it, i) => { const src = picOf(it); return `<div class="row"><span class="th">${imgTag(src, initials(it.name, it.barcode))}</span><div class="nm">${esc(it.name || 'Produit inconnu')}<small>${esc(it.barcode)}</small>${!src && COUNT_PHOTOS ? `<button class="photo-btn" data-ph="${i}">📷 Photo</button>` : ''}</div><div class="qty"><button data-dec="${i}" aria-label="Moins">−</button><b>${it.count}</b><button data-inc="${i}" aria-label="Plus">+</button></div></div>`; }).join('') + `</div>`
     : `<p class="sub" style="text-align:center;margin:28px 0">${/-T\d+$/i.test(C.spot || '') ? 'Scannez le premier article du tiroir.' : 'Scannez le premier article de l’étagère.<br>Le tiroir se compte à part.'}</p>`;
   return h;
 }
@@ -903,7 +906,7 @@ function finishShelf(){
 }
 function sendShelf(){
   const n = C.items.reduce((a, i) => a + i.count, 0);
-  const noPic = C.items.filter(it => !picOf(it)).length;
+  const noPic = COUNT_PHOTOS ? C.items.filter(it => !picOf(it)).length : 0;
   openSheet(`<h3>${C.items.length ? 'Envoyer ce comptage ?' : 'Cette étagère est vide ?'}</h3>
     <div class="sub">${esc(locName(C.loc))} · ${esc(C.zone)} · ${esc(spotLabel(C.loc, C.zone, C.spot))}</div>
     <div class="card" style="margin-top:10px;font-size:20px;font-weight:800;text-align:center">${C.items.length} produit(s) · ${fmt(n)} article(s)</div>
@@ -930,6 +933,14 @@ function sendShelf(){
 // 📷 Photo d'un produit sans photo : réduite à 640 px, gardée sur le téléphone, envoyée avec le comptage.
 // Produit inconnu : rien n'est compté tant que la photo n'est pas prise.
 function unknownAsk(code){
+  if(!COUNT_PHOTOS){   // photos coupées : l'inconnu est compté tout de suite, 1981 le verra dans 🆕 Produits inconnus
+    if(!C) return;
+    const k = bkey(code), j = C.items.findIndex(it => bkey(it.barcode) === k);
+    if(j >= 0){ const it = C.items.splice(j, 1)[0]; it.count++; C.items.unshift(it); }
+    else C.items.unshift({ barcode: code, name: '', count: 1 });
+    C.flash = true; beep(true); saveDraft(); render(); toast('Produit inconnu compté. 1981 vérifiera.');
+    return;
+  }
   if($('#camw')) closeCamera();
   beep(false);
   const ask = () => openSheet(`<h3>📷 Produit inconnu</h3><div class="sub">Ce code n’est pas dans le système : <b>${esc(code)}</b></div>
