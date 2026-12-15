@@ -614,6 +614,7 @@ function render(){
   else if(V.s === 'tfreq'){ t.innerHTML = '📨 Demander<small>Pour ' + esc(tfName(curLoc())) + (RQ2.from ? ' · à ' + esc(tfName(RQ2.from)) : '') + '</small>'; m.innerHTML = rqfHTML(); bindRqf(); }
   else if(V.s === 'tfprep'){ t.innerHTML = '📦 À préparer<small>' + (PR ? esc(tfName(PR.from)) + ' → ' + esc(tfName(PR.to)) : '') + '</small>'; m.innerHTML = prHTML(); bindPr(); }
   else if(V.s === 'arrivages'){ t.innerHTML = '🚚 Arrivages<small>Envoyés, reçus, rangés — écarts</small>'; m.innerHTML = arrAdminHTML(); bindArrAdmin(); }
+  else if(V.s === 'tfdem'){ t.innerHTML = '📨 Demandes de stock<small>3 dernières semaines</small>'; m.innerHTML = demHTML(); bindDem(); }
   if(camRouted && ['pick', 'add', 'count', 'reassort', 'tfreq', 'tfprep'].indexOf(V.s) === -1){ CAM_ROUTE = null; closeCamera(true); }
 }
 function isAdmin(){ return user && user.role === 'Admin'; }
@@ -684,6 +685,7 @@ function homeHTML(){
   if(isMaman()) return mamanHomeHTML();
   let h = storeSwitch() + dayHTML() + motBanners();
   if(!online) h += `<div class="notice warn">Pas de réseau : vous pouvez compter quand même. Tout part dès que le réseau revient.</div>`;
+  if(isAdmin() && arrAlertCount()) h += `<button class="big req" data-act="arrivages"><span>⚠</span><div>${arrAlertCount()} arrivage(s) à vérifier<small>Écart ou pas rangé depuis plus de 24 h</small></div></button>`;
   h += arrHomeHTML() + prHomeHTML() + rsHomeHTML();
   if(C && (C.items.length || C.spot)) h += `<button class="big okc" data-act="resume"><span>⏯</span><div>Reprendre ${esc(C.zone)}<small>${esc(spotLabel(C.loc, C.zone, C.spot))} · ${C.items.length} produit(s) déjà scanné(s)</small></div></button>`;
   // 🌅 comptage du matin
@@ -724,7 +726,8 @@ function homeHTML(){
   if(isAdmin()){
     h += `<div class="sect">Admin</div><button class="big alt" data-act="valider"><span>✅</span><div>À valider<small>Garder un comptage ou faire recompter</small></div></button>`;
     h += `<div class="sect">Maman</div>` + mamanTiles();
-    h += `<button class="big alt" data-act="arrivages"><span>🚚</span><div>Arrivages${arrAlertCount() ? ' · ⚠ ' + arrAlertCount() + ' à vérifier' : ''}<small>Envoyés, reçus, rangés — et les écarts</small></div></button>`;
+    h += `<button class="big alt" data-act="arrivages"><span>🚚</span><div>Arrivages${arrIncoming(curLoc()).length ? ' · ' + arrIncoming(curLoc()).length + ' à recevoir ici' : ''}${arrAlertCount() ? ' · ⚠ ' + arrAlertCount() : ''}<small>Envoyés, reçus, rangés — et les écarts</small></div></button>`;
+    h += `<button class="big alt" data-act="tfdem"><span>📨</span><div>Demandes de stock${demOpen().length ? ' · ' + demOpen().length + ' à préparer' : ''}<small>Entre les magasins et l’entrepôt</small></div></button>`;
     h += `<button class="big alt" data-act="equipe"><span>👥</span><div>Journée de l’équipe<small>Qui a fait quoi aujourd’hui, par magasin</small></div></button>`;
     h += `<button class="big alt" data-act="precision"><span>🎯</span><div>Précision des comptages<small>Qui compte juste, qui se trompe</small></div></button>`;
     h += `<button class="big alt" data-act="inconnus"><span>🆕</span><div>Produits inconnus${UNK.items ? ' (' + UNK.items.length + ')' : ''}<small>Photo + code-barres : donner nom, prix, coût</small></div></button>`;
@@ -1757,7 +1760,7 @@ async function loadArr(force){
     } else ARR.err = (d && d.error) || 'réponse inattendue';
   } catch(e){ ARR.err = 'réseau'; }
   ARR.busy = false; ARR.at = Date.now();
-  if(V.s === 'home' || V.s === 'arrivages') render();
+  if(V.s === 'home' || V.s === 'arrivages' || V.s === 'tfdem') render();
 }
 function arrIncoming(loc){
   const mine = arrMine()[loc];
@@ -1767,7 +1770,7 @@ function arrHomeHTML(){
   if(!user || isMaman()) return '';
   const loc = curLoc(); let h = '';
   setTimeout(() => loadArr(false), 0);
-  arrIncoming(loc).forEach(g => {
+  if(!isAdmin()) arrIncoming(loc).forEach(g => {
     const n = g.lines.length;
     h += `<button class="big" data-arrin="${esc(g.id)}" style="background:#c2410c"><span>🚚</span><div>Arrivage depuis ${esc(tfName(g.from))}<small>${n} produit(s) · envoyé par ${esc(g.by || '?')}${g.ts ? ' · ' + esc(new Date(g.ts).toLocaleString('fr-FR', { weekday:'short', hour:'2-digit', minute:'2-digit' })) : ''} — touchez quand les cartons sont là</small></div></button>`;
   });
@@ -1784,7 +1787,8 @@ function bindArrHome(){
   document.querySelectorAll('[data-arrin]').forEach(b => b.onclick = () => arrReceive(b.dataset.arrin));
   const d = $('#arrdone'); if(d) d.onclick = arrFinish;
   const sh = $('#arrshelf'); if(sh) sh.onclick = () => go({ s:'pick', loc: curLoc() });
-  const ad = document.querySelector('[data-act="arrivages"]'); if(ad) ad.onclick = () => { go({ s:'arrivages' }); loadArr(true); };
+  document.querySelectorAll('[data-act="arrivages"]').forEach(ad => ad.onclick = () => { go({ s:'arrivages' }); loadArr(true); });
+  const dm = document.querySelector('[data-act="tfdem"]'); if(dm) dm.onclick = () => { go({ s:'tfdem' }); loadArr(true); };
 }
 function arrReceive(gid){
   const g = arrGroups().find(x => x.id === gid); if(!g) return;
@@ -1930,9 +1934,9 @@ function arrRows(){
     const gaps = g.lines.filter(l => Number(l.arrGap));
     let alert = '';
     const urgent = g.lines.some(l => l.urgent), viaRs = g.from === 'Warehouse' && g.to === 'Store 2' && !urgent;
-    if(st === 'requested' && arrAge(g.lines[0].reqTs || g.ts) > (viaRs ? 108 : urgent ? 6 : 48)) alert = 'Demande pas encore préparée' + (urgent ? ' (URGENTE)' : '');
-    else if(st === 'transit' && arrAge(g.ts) > 24) alert = 'En route depuis plus de 24 h';
-    else if(st === 'received' && rcv && rcv.arrMode === 'ajouter' && arrAge(rcv.receivedTs) > 48) alert = 'Reçu il y a plus de 48 h, pas encore rangé';
+    // 15 déc. : 1981 n'est prévenu que pour un écart ou un arrivage pas rangé (24 h). Les demandes se regardent dans 📨 Demandes.
+    if(st === 'transit' && arrAge(g.ts) > 24) alert = 'En route depuis plus de 24 h : personne ne l’a reçu';
+    else if(st === 'received' && rcv && rcv.arrMode === 'ajouter' && arrAge(rcv.receivedTs) > 24) alert = 'Reçu il y a plus de 24 h, pas encore rangé';
     else if(st === 'done' && gaps.length) alert = gaps.length + ' produit(s) avec écart';
     return { g, st, sent, rcv, done, gaps, alert };
   }).sort((a, b) => String(b.g.ts).localeCompare(String(a.g.ts)));
@@ -1940,10 +1944,11 @@ function arrRows(){
 function arrAlertCount(){ const seen = lsj(ARR_SEEN_KEY, {}); return arrRows().filter(r => r.alert && !seen[r.g.id + '|' + r.alert]).length; }
 function arrAdminHTML(){
   if(!ARR.list) return `<p class="sub" style="text-align:center;margin:30px 0">${ARR.busy ? '⏳ Chargement…' : ARR.err ? 'Pas de réponse de la caisse (' + esc(ARR.err) + ').' : '⏳'}</p>`;
-  const seen = lsj(ARR_SEEN_KEY, {}), rows = arrRows();
-  if(!rows.length) return '<p class="sub" style="text-align:center;margin:30px 0">Aucun transfert ces 3 dernières semaines.</p>';
+  const seen = lsj(ARR_SEEN_KEY, {}), rows = arrRows().filter(r => r.st !== 'requested');
+  const inc = arrIncoming(curLoc()).map(g => `<button class="big" data-arrin="${esc(g.id)}" style="background:#c2410c"><span>🚚</span><div>Recevoir : arrivage depuis ${esc(tfName(g.from))}<small>${g.lines.length} produit(s) · envoyé par ${esc(g.by || '?')}</small></div></button>`).join('');
+  if(!rows.length) return inc + '<p class="sub" style="text-align:center;margin:30px 0">Aucun transfert ces 3 dernières semaines.</p>';
   const lbl = { transit:'🚚 En route', received:'📦 Reçu, à ranger', done:'✔ Rangé', requested:'📋 Demandé', cancelled:'✕ Annulé' };
-  return rows.map(r => {
+  return inc + rows.map(r => {
     const g = r.g, warn = r.alert && !seen[g.id + '|' + r.alert];
     let h = `<div class="card" style="${warn ? 'border:3px solid var(--bad)' : ''}"><b>${esc(tfName(g.from))} → ${esc(tfName(g.to))}</b> <span class="sub">${esc(g.id)}</span>
       <div class="sub">${lbl[r.st] || r.st} · ${r.sent} article(s) · envoyé par ${esc(g.by || '?')}${g.ts ? ' le ' + esc(new Date(g.ts).toLocaleString('fr-FR', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' })) : ''}${r.rcv ? ' · reçu par ' + esc(r.rcv.receivedBy || '?') : ''}${r.done ? ' · rangé par ' + esc(r.done.arrDoneBy || '?') : ''}</div>`;
@@ -1954,6 +1959,7 @@ function arrAdminHTML(){
   }).join('') + `<p class="sub">Ce qui manque à l’arrivée reste dans « Non placé » (Stock1981). Le détail est aussi dans le Journal d’activité de la caisse.</p>`;
 }
 function bindArrAdmin(){
+  document.querySelectorAll('[data-arrin]').forEach(b => b.onclick = () => arrReceive(b.dataset.arrin));
   document.querySelectorAll('[data-arrseen]').forEach(b => b.onclick = () => { const s = lsj(ARR_SEEN_KEY, {}); s[b.dataset.arrseen] = new Date().toISOString(); ls(ARR_SEEN_KEY, JSON.stringify(s)); render(); });
 }
 
@@ -2264,8 +2270,28 @@ function prMineGroups(){
   return arrGroups().filter(g => arrStatus(g) === 'requested' && (g.from === here || (g.from === 'Warehouse' && rsMine()))
     && !(g.from === 'Warehouse' && g.to === RS_TO && !g.lines.some(l => l.urgent)));
 }
+// 15 déc. — 📨 Demandes de stock (Admin) : toutes les demandes, à regarder quand on veut. Pas d'alerte.
+function demGroups(){ return arrGroups().filter(g => g.lines.some(l => l.reqTs)).sort((a, b) => String(b.lines[0].reqTs || b.ts).localeCompare(String(a.lines[0].reqTs || a.ts))); }
+function demOpen(){ return demGroups().filter(g => arrStatus(g) === 'requested'); }
+function demHTML(){
+  if(!ARR.list) return `<p class="sub" style="text-align:center;margin:30px 0">${ARR.busy ? '⏳ Chargement…' : ARR.err ? 'Pas de réponse (' + esc(ARR.err) + ').' : '⏳'}</p>`;
+  const gs = demGroups();
+  if(!gs.length) return '<p class="sub" style="text-align:center;margin:30px 0">Aucune demande ces 3 dernières semaines.</p>';
+  const lbl = { requested:'📋 À préparer', transit:'🚚 Envoyée', received:'📦 Reçue', done:'✔ Rangée', cancelled:'✕ Annulée' };
+  const here = curLoc();
+  const card = g => { const st = arrStatus(g), urg = g.lines.some(l => l.urgent), t = g.lines[0].reqTs || g.ts, d = new Date(t);
+    const mine = st === 'requested' && (g.from === here || g.from === 'Warehouse');
+    return `<div class="card" style="${urg && st === 'requested' ? 'border:3px solid var(--bad)' : ''}"><b>${esc(tfName(g.from))} → ${esc(tfName(g.to))}</b>${urg ? ' <span class="badge warn">🔴 URGENT</span>' : ''}
+      <div class="sub">${lbl[st] || st} · ${g.lines.length} produit(s) · demandé par ${esc(g.by || '?')}${isNaN(d) ? '' : ' · ' + esc(d.toLocaleString('fr-FR', { weekday:'short', day:'2-digit', hour:'2-digit', minute:'2-digit' }))}</div>
+      <div class="sub" style="margin-top:4px">${g.lines.slice(0, 4).map(l => esc((nameOf(l.barcode) || l.name || l.barcode) + ' ×' + (Number(l.reqQty || l.qty) || 0))).join(' · ')}${g.lines.length > 4 ? ' …' : ''}</div>
+      ${mine ? `<button class="go" data-prgo="${esc(g.id)}" style="margin-top:8px">📦 Préparer</button>` : ''}</div>`; };
+  const open = gs.filter(g => arrStatus(g) === 'requested'), rest = gs.filter(g => arrStatus(g) !== 'requested');
+  return (open.length ? `<div class="sect">À préparer (${open.length})</div>` + open.map(card).join('') : '<div class="notice ok">Rien à préparer. 👍</div>')
+    + (rest.length ? `<div class="sect">Déjà traitées</div>` + rest.map(card).join('') : '');
+}
+function bindDem(){ document.querySelectorAll('[data-prgo]').forEach(b => b.onclick = () => openPrep(b.dataset.prgo)); }
 function prHomeHTML(){
-  if(!user || isMaman()) return '';
+  if(!user || isMaman() || isAdmin()) return '';   // 15 déc. : pour 1981, les demandes sont dans 📨 Demandes
   return prMineGroups().map(g => { const urg = g.lines.some(l => l.urgent);
     return `<button class="big ${urg ? 'req' : ''}" data-prgo="${esc(g.id)}" style="${urg ? '' : 'background:#1d4ed8'}"><span>📨</span><div>Demande de ${esc(tfName(g.to))}${urg ? ' · 🔴 URGENT' : ''}<small>${g.lines.length} produit(s) · ${esc(tfName(g.from))} · par ${esc(g.by || '?')}${g.lines[0].note ? ' · « ' + esc(g.lines[0].note) + ' »' : ''} — touchez pour préparer</small></div></button>`; }).join('');
 }
