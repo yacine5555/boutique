@@ -1162,6 +1162,7 @@ function valHTML(){
       <tr class="tot"><td>Total</td>${tot.map(x => `<td>${x}</td>`).join('')}<td class="sub">${totNow}</td><td></td></tr></table>
       <div class="sub">Touchez un produit pour choisir le bon chiffre (= une personne, ou le vôtre). 🔍 coché = garde son stock et passe en premier au comptage de demain.</div>
       <button class="ghost" data-me="${gi}" style="margin-top:8px">📷 Compter ici (scanner moi-même)</button>
+      ${restDiff ? `<div class="notice warn" style="margin-top:8px">⚠ ${rows.filter(r => !tick[r.k] && !dec[r.k] && r.diff).length} produit(s) pas encore décidé(s) (en orange) : touchez la ligne pour choisir le bon chiffre, puis ✔ Valider apparaît.</div>` : ''}
       <div class="vbtns">${restDiff ? cs.map(c => `<button class="go" data-keep="${gi}|${esc(c.id)}">Garder ${esc(c.by)}${nTick ? ' · 🔍 ' + nTick : ''}</button>`).join('') : `<button class="go ok" data-keep="${gi}|${esc(cs[cs.length - 1].id)}">${mainLbl}</button>`}<button class="ghost" data-rec="${gi}">↻ Recompter tout</button></div></div>`;
   });
   if(zRecent.length) h += `<div class="sect">🟢 Validé ces 7 derniers jours</div><div class="card" style="padding:4px 10px">` + zRecent.map(r => { const d = new Date(r.at);
@@ -1249,6 +1250,8 @@ function adminScan(gi){
       $('#msdone').onclick = () => {
         const dec = groupDec(g), tick = groupTicks(g);
         Object.keys(me).forEach(k => { dec[k] = { qty: me[k].qty, now: true, barcode: me[k].barcode, name: me[k].name }; delete tick[k]; });
+        // 15 déc. : j'ai compté toute l'étagère → ce que je n'ai pas scanné = 0 (sinon la ligne restait « pas décidée » et bloquait ✔ Valider).
+        groupRows(g).forEach(r => { if(!me[r.k]){ dec[r.k] = { qty: 0, now: true, barcode: r.bc, name: r.name || '' }; delete tick[r.k]; } });
         g.me = {}; closeSheet(); render();
       };
       setTimeout(() => inp.focus({ preventScroll: true }), 40);
