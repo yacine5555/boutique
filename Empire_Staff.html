@@ -1915,8 +1915,12 @@ function addHTML(){
     <div class="scanin"><input id="scan" inputmode="numeric" autocomplete="off" placeholder="Scannez un article"><button id="ok">OK</button><button class="cam" id="cam" aria-label="Appareil photo">📷</button></div>`;
   if(A.last){
     const src = imgOf(A.last.barcode);
-    h += `<div class="last ${A.flash ? 'flash' : ''}"><div class="pic">${imgTag(src, initials(A.last.name, A.last.barcode))}</div><div class="nm">${esc(A.last.name || 'Produit inconnu')}${A.last.warn ? `<br><small style="color:var(--bad)">${esc(A.last.warn)}</small>` : ''}</div><div class="n">✓</div></div>
+    h += `<div class="last ${A.flash ? 'flash' : ''}"><div class="pic">${imgTag(src, initials(A.last.name, A.last.barcode))}</div><div class="nm">${esc(A.last.name || 'Produit inconnu')}${A.last.warn ? `<br><small style="color:var(--bad)">${esc(A.last.warn)}</small>` : ''}</div><div class="n">${(A.items.find(x => bkey(x.barcode) === bkey(A.last.barcode)) || { n: 1 }).n > 1 ? '×' + (A.items.find(x => bkey(x.barcode) === bkey(A.last.barcode)) || { n: 1 }).n : '✓'}</div></div>
       <button class="ghost" id="addundo">↩ Retirer ce dernier article</button>`;
+    // 17 déc. : liste de ce qui est déjà posé sur cette étagère (ce que la personne a scanné, jamais ce qui était attendu).
+    const tot = A.items.reduce((a, x) => a + x.n, 0);
+    h += `<div class="sect">Déjà posé ici · ${tot} article(s)</div>` + A.items.slice().reverse().map(x =>
+      `<div class="card" style="display:flex;align-items:center;gap:12px;padding:10px 12px;margin-bottom:8px"><div class="pic" style="width:48px;height:48px;flex:none;display:flex;align-items:center;justify-content:center;overflow:hidden;border-radius:10px;background:#eee;font-weight:800">${imgTag(imgOf(x.barcode), initials(x.name, x.barcode))}</div><div style="flex:1;font-weight:700">${esc(x.name || 'Produit inconnu')}</div><b style="font-size:24px">×${x.n}</b></div>`).join('');
   } else h += `<p class="sub" style="text-align:center;margin:28px 0">Scannez le premier article que vous posez sur l’étagère.</p>`;
   return h;
 }
