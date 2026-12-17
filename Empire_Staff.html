@@ -619,7 +619,7 @@ function render(){
   const t = $('#title'), m = $('#main'), f = $('#foot');
   f.innerHTML = '';
   if(V.s === 'home'){ t.innerHTML = 'Empire Staff<small>' + esc(new Date().toLocaleDateString('fr-FR', { weekday:'long', day:'numeric', month:'long' })) + '</small>'; m.innerHTML = homeHTML(); bindHome(); }
-  else if(V.s === 'pick'){ t.innerHTML = '📦 Compter<small>Quelle étagère ?</small>'; m.innerHTML = pickHTML(); bindPick(); }
+  else if(V.s === 'pick'){ t.innerHTML = (V.add ? '➕ Ajouter' : '📦 Compter') + '<small>Quelle étagère ?</small>'; m.innerHTML = pickHTML(); bindPick(); }
   else if(V.s === 'count'){ t.innerHTML = C ? esc(C.zone) + ' · ' + esc(spotLabel(C.loc, C.zone, C.spot)) + '<small>' + esc(locName(C.loc)) + '</small>' : 'Compter'; m.innerHTML = countHTML(); bindCount(); }
   else if(V.s === 'valider'){ t.innerHTML = '✅ À valider<small>Comptages du personnel</small>'; m.innerHTML = valHTML(); bindVal(); }
   else if(V.s === 'mventes'){ t.innerHTML = '💰 Ventes du jour<small>' + esc(new Date().toLocaleDateString('fr-FR', { weekday:'long', day:'numeric', month:'long' })) + '</small>'; m.innerHTML = mamVentesHTML(); bindMamVentes(); }
@@ -738,6 +738,8 @@ function homeHTML(){
   }
   h += `<button class="big look" data-act="lookup" style="margin-top:14px"><span>🔎</span><div>Le client demande…<small>Est-ce qu’on l’a ? Scannez le produit</small></div></button>`;
   h += `<button class="big" data-act="count"><span>📦</span><div>Compter<small>Une étagère à la fois</small></div></button>`;
+  // ➕ (17 déc.) : poser des articles sur une étagère, sans passer par un arrivage.
+  h += `<button class="big okc" data-act="addshelf"><span>➕</span><div>Ajouter sur une étagère<small>Scannez l’étagère, puis chaque article posé</small></div></button>`;
   h += `<button class="big alt" data-act="tfreq"><span>📨</span><div>Demander du stock<small>À l’entrepôt ou à l’autre magasin</small></div></button>`;
   if(refillTime() && curLoc() !== 'Warehouse'){
     const mine = refillMine();
@@ -777,6 +779,7 @@ function bindHome(){
   const mc = document.querySelector('[data-act="mctl"]'); if(mc) mc.onclick = () => { const l = ls('es_mloc') || curLoc(); ls('es_loc', l); go({ s:'pick', loc: l }); };
   if(isMaman()){ if(QUEUE.length && online) flush(); return; }
   const r = document.querySelector('[data-act="resume"]'); if(r) r.onclick = () => go({ s:'count' });
+  const ab = document.querySelector('[data-act="addshelf"]'); if(ab) ab.onclick = () => { if(A && A.items.length){ go({ s:'add' }); return; } go({ s:'pick', loc: curLoc(), add: 1 }); };
   document.querySelector('[data-act="count"]').onclick = () => { if(C && C.items.length) return askDrop(() => go({ s:'pick' })); C = null; saveDraft(); go({ s:'pick' }); };
   const v = document.querySelector('[data-act="valider"]'); if(v) v.onclick = () => { go({ s:'valider' }); loadVal(); };
   const eq = document.querySelector('[data-act="equipe"]'); if(eq) eq.onclick = () => { TEAM.loc = curLoc(); go({ s:'equipe' }); loadTeam(0); };
@@ -833,27 +836,28 @@ function bindPick(){
   const inp = $('#scan');
   const take = raw => { raw = fixAzerty(raw); if(!raw) return; const sh = parseShelf(raw);
     if(!sh){ beep(false); toast(/^\d{6,}$/.test(raw) ? 'C’est un produit. Scannez d’abord l’étiquette de l’étagère.' : 'Étiquette inconnue. Réessayez ou touchez l’étagère.'); return; }
-    if(!sh.spot){ go({ s:'pick', loc: sh.loc, zone: sh.zone }); return; }
+    if(!sh.spot){ go({ s:'pick', loc: sh.loc, zone: sh.zone, add: V.add }); return; }
     beep(true); if(camIsOpen()) camOk('✓ Étagère ' + sh.zone);
     shelfMode(sh); };
   CAM_ROUTE = code => take(code);
   inp.onkeydown = e => { if(e.key === 'Enter'){ e.preventDefault(); const v = inp.value; inp.value = ''; take(v); } };
   $('#ok').onclick = () => { const v = inp.value; inp.value = ''; take(v); };
   $('#cam').onclick = () => openCamera(null, false, true);
-  document.querySelectorAll('[data-loc]').forEach(b => b.onclick = () => { ls('es_loc', b.dataset.loc); V = { s:'pick', loc: b.dataset.loc }; history.replaceState(V, ''); render(); });
+  document.querySelectorAll('[data-loc]').forEach(b => b.onclick = () => { ls('es_loc', b.dataset.loc); V = { s:'pick', loc: b.dataset.loc, add: V.add }; history.replaceState(V, ''); render(); });
   document.querySelectorAll('[data-z]').forEach(b => b.onclick = () => {
     const z = zoneList(loc).find(q => q.c === b.dataset.z), sps = zoneSpots(z);
     if(sps.length === 1) return shelfMode({ loc, zone: z.c, spot: sps[0].code });
-    V = { s:'pick', loc, zone: z.c }; history.replaceState(V, ''); render(); window.scrollTo(0, 0);
+    V = { s:'pick', loc, zone: z.c, add: V.add }; history.replaceState(V, ''); render(); window.scrollTo(0, 0);
   });
   document.querySelectorAll('[data-sp]').forEach(b => b.onclick = () => shelfMode({ loc, zone: V.zone, spot: b.dataset.sp }));
-  const zb = document.querySelector('[data-act="zones"]'); if(zb) zb.onclick = () => { V = { s:'pick', loc }; history.replaceState(V, ''); render(); };
+  const zb = document.querySelector('[data-act="zones"]'); if(zb) zb.onclick = () => { V = { s:'pick', loc, add: V.add }; history.replaceState(V, ''); render(); };
   setTimeout(() => inp.focus({ preventScroll: true }), 50);
 }
 // ➕ Ajouter / 🔢 Compter (14 déc.) — après l'étiquette d'étagère. Les comptages demandés,
 // du matin et les vérifications restent des comptages (pas de choix).
 function shelfMode(sh){
   if(V.s === 'pick' && (V.req || V.morning)) return startShelf(sh);
+  if(V.s === 'pick' && V.add) return startAdd(sh);   // ➕ depuis l'accueil : pas de choix
   const arr = arrActive(sh.loc);
   openSheet(`<h3>${esc(sh.zone)} · ${esc(spotLabel(sh.loc, sh.zone, sh.spot))}</h3><div class="sub">${esc(locName(sh.loc))}</div>
     <button class="go ok" id="smA" style="font-size:24px;padding:22px">➕ Ajouter<small style="display:block;font-size:14px;font-weight:600">Je pose des articles sur cette étagère${arr ? ' (arrivage)' : ''}</small></button>
@@ -1959,7 +1963,7 @@ function addSend(){
   arrNotePlaced(A.loc, A.items);
   const done = A; A = null; saveAdd(); saveQueue(); flush();
   toast('✔ ' + done.zone + ' rempli. Étagère suivante : scannez son étiquette.');
-  V = { s:'pick', loc: done.loc }; history.replaceState(V, ''); render(); window.scrollTo(0, 0);
+  V = { s:'pick', loc: done.loc, add: 1 }; history.replaceState(V, ''); render(); window.scrollTo(0, 0);
 }
 // ── 🚚 Arrivages (Admin) : tout ce qui bouge, et les écarts ──
 function arrRows(){
