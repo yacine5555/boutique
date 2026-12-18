@@ -2,6 +2,85 @@
 <html lang="en">
 <head>
 <script src="device-setup.js"></script>
+<script>
+/* 📦 GRAND STOCKAGE (18 déc 2026, v18-dec-a)
+   Le 18/12, sur le téléphone de l'admin : « The quota has been exceeded ».
+   Safari ne donne qu'environ 5 Mo au localStorage ; la liste des produits ne
+   pouvait plus être enregistrée (« Liste des produits mise à jour : jamais »).
+   Ce bloc tourne AVANT tout le reste et déplace les grosses copies
+   re-téléchargeables (liste des produits, prix, photos, catalogue, codes
+   seconds) vers IndexedDB, beaucoup plus grand. Le reste du code ne change
+   pas : il continue d'appeler localStorage.getItem / setItem, et ce bloc
+   redirige seulement ces clés-là. Les ventes, la file d'envoi et l'historique
+   restent dans localStorage (aucun changement), et profitent de la place libérée.
+   Si IndexedDB ne marche pas : on retombe sur localStorage, et si lui aussi
+   est plein, la valeur reste en mémoire pour la session (jamais d'erreur). */
+(function(){
+  var BIG = { bc_psync_cache:1, bc_psync_prices:1, bc_prod_images:1, bc_catalogue:1, bc_catalogue_meta:1, bc_aliases:1 };
+  var mem = {}, touched = {}, on = false, dbp = null;
+  var P = Storage.prototype, _get = P.getItem, _set = P.setItem, _rem = P.removeItem;
+  function ls(){ try { return window.localStorage; } catch(e){ return null; } }
+  function isBig(s, k){ return BIG[k] === 1 && s === ls(); }
+  function open(){
+    if(dbp) return dbp;
+    dbp = new Promise(function(res, rej){
+      try {
+        if(!window.indexedDB) return rej(new Error('IndexedDB absent'));
+        var r = indexedDB.open('empire_pos_store', 1);
+        r.onupgradeneeded = function(){ try { r.result.createObjectStore('kv'); } catch(e){} };
+        r.onsuccess = function(){ res(r.result); };
+        r.onerror = function(){ rej(r.error || new Error('IndexedDB')); };
+        r.onblocked = function(){ rej(new Error('IndexedDB bloqué')); };
+      } catch(e){ rej(e); }
+    });
+    return dbp;
+  }
+  function put(k, v){
+    return open().then(function(db){ return new Promise(function(res, rej){
+      var t = db.transaction('kv', 'readwrite'), st = t.objectStore('kv');
+      if(v === null) st.delete(k); else st.put(v, k);
+      t.oncomplete = function(){ res(); };
+      t.onerror = t.onabort = function(){ rej(t.error || new Error('IndexedDB')); };
+    }); });
+  }
+  function dropLegacy(k){ try { _rem.call(ls(), k); } catch(e){} }
+  P.getItem = function(k){
+    if(isBig(this, k) && Object.prototype.hasOwnProperty.call(mem, k)) return mem[k];
+    return _get.apply(this, arguments);
+  };
+  P.setItem = function(k, v){
+    if(!isBig(this, k)) return _set.apply(this, arguments);
+    v = String(v); mem[k] = v; touched[k] = 1;
+    put(k, v).then(function(){ on = true; if(mem[k] === v) dropLegacy(k); },
+      function(){ try { _set.call(ls(), k, v); } catch(e){ /* reste en mémoire pour cette session */ } });
+  };
+  P.removeItem = function(k){
+    if(!isBig(this, k)) return _rem.apply(this, arguments);
+    mem[k] = null; touched[k] = 1; dropLegacy(k);
+    put(k, null).catch(function(){});
+  };
+  try { if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function(){}); } catch(e){}
+  window.BigStore = {
+    // → liste des clés rechargées depuis IndexedDB (à réappliquer aux variables)
+    ready: open().then(function(db){ return new Promise(function(res){
+      var out = {}, t = db.transaction('kv', 'readonly'), st = t.objectStore('kv');
+      Object.keys(BIG).forEach(function(k){ var r = st.get(k); r.onsuccess = function(){ if(r.result !== undefined) out[k] = r.result; }; });
+      t.oncomplete = function(){ res(out); }; t.onerror = t.onabort = function(){ res(out); };
+    }); }).then(function(out){
+      on = true; var loaded = [];
+      Object.keys(BIG).forEach(function(k){
+        if(touched[k]) return;
+        if(out[k] != null){ mem[k] = out[k]; loaded.push(k); dropLegacy(k); return; }
+        var legacy = null; try { legacy = _get.call(ls(), k); } catch(e){}
+        if(legacy != null){ mem[k] = legacy; put(k, legacy).then(function(){ if(mem[k] === legacy) dropLegacy(k); }, function(){}); }
+      });
+      return loaded;
+    }).catch(function(){ on = false; return []; }),
+    isOn: function(){ return on; },
+    bytes: function(){ var n = 0; Object.keys(mem).forEach(function(k){ if(mem[k]) n += (k.length + mem[k].length) * 2; }); return n; }
+  };
+})();
+</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
@@ -1792,7 +1871,7 @@ input,select{font-family:inherit}
   <div class="pos-topbar">
     <div class="pos-topbar-left">
       <div class="pos-brand-dot">🔒</div>
-      <span class="pos-brand-text">Admin <small style="opacity:.6;font-weight:500;font-size:11px">v30-nov-a</small></span>
+      <span class="pos-brand-text">Admin <small style="opacity:.6;font-weight:500;font-size:11px">v18-dec-a</small></span>
     </div>
     <div class="pos-topbar-right">
       <button class="btn-sm btn-outline" onclick="goBack()">← Back</button>
@@ -7273,10 +7352,28 @@ async function syncProducts(manualTrigger){
       " prix reçus, " + _lastPriceChanges.length + " modifié(s).", 5000);
   } catch(err){
     if(dot){ dot.className = "dot red"; txt.textContent = "Sync failed: " + err.message; }
-    try { localStorage.setItem('bc_psync_err', JSON.stringify({ at: new Date().toISOString(), msg: String(err.message).slice(0, 160) })); } catch(e){}
+    try { localStorage.setItem('bc_psync_err', JSON.stringify({ at: new Date().toISOString(), msg: _frSyncErr(err).slice(0, 160) })); } catch(e){}
     try { renderSyncHealth(); } catch(e){}
-    if(manualTrigger) showToast("❌ Sync failed: " + err.message);
+    if(manualTrigger) showToast("❌ Sync failed: " + _frSyncErr(err), 6000);
   }
+}
+
+function applyBigStoreCaches(loaded){
+  if(!loaded || !loaded.length) return;
+  const j = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') || d; } catch(e){ return d; } };
+  try { if(loaded.indexOf('bc_psync_cache') >= 0){ MASTER_KEYS = j('bc_psync_cache', {}); loadCachedProductSync(); } } catch(e){}
+  try { if(loaded.indexOf('bc_psync_prices') >= 0) PRODUCT_PRICES = j('bc_psync_prices', {}); } catch(e){}
+  try { if(loaded.indexOf('bc_aliases') >= 0) BC_ALIASES = j('bc_aliases', {}); } catch(e){}
+  try { if(loaded.indexOf('bc_prod_images') >= 0) PROD_IMAGES = j('bc_prod_images', {}); } catch(e){}
+  try { if(loaded.indexOf('bc_catalogue') >= 0) CATALOGUE = j('bc_catalogue', {}); } catch(e){}
+  try { if(loaded.indexOf('bc_catalogue_meta') >= 0) CATALOGUE_META = j('bc_catalogue_meta', {}); } catch(e){}
+  try { renderSyncHealth(); } catch(e){}
+}
+function _frSyncErr(err){
+  const m = String((err && err.message) || err || '');
+  if((err && err.name === 'QuotaExceededError') || /quota/i.test(m))
+    return 'Stockage de cet appareil plein : la liste des produits ne peut pas être enregistrée ici.';
+  return m;
 }
 
 function startProductSyncTimer(){
@@ -7544,6 +7641,10 @@ setLang(lang);
 showScreen("login");
 startProductSyncTimer();
 startSettingsSyncTimer();
+// 📦 18 déc : la liste des produits vit maintenant dans IndexedDB (voir le
+// bloc GRAND STOCKAGE en haut). Elle arrive un instant après le démarrage :
+// on la réapplique ici, sans écraser ce qui aurait déjà été mis à jour.
+try { window.BigStore && BigStore.ready.then(applyBigStoreCaches); } catch(e){}
 initCameraScanButton();
 registerServiceWorker();
 // Background customer sync and scan queue flush after short delay
@@ -8562,7 +8663,7 @@ function savePaperSale(){
 //  have been waiting more than 30 min, an amber one when the product list
 //  is more than a day old (unknown codes at the till).
 // ══════════════════════════════════════════
-const SCANNER_VERSION = 'v25-oct-a';
+const SCANNER_VERSION = 'v18-dec-a';
 const SYNC_WARN_MIN = 30;
 function _shAgo(iso){
   if(!iso) return null;
@@ -8603,6 +8704,12 @@ function renderSyncHealth(){
     if(h.prodErr) html += row('Erreur produits', '<span class="sh-bad">' + _shEsc(h.prodErr.msg) + '</span> · ' + _shEsc((_shAgo(h.prodErr.at) || {}).text || ''));
     html += row('Liens', 'Ventes ' + (h.hasSales ? yes : no) + ' · Clé ' + (h.hasKey ? yes : no) + ' · Produits ' + (h.hasProd ? yes : no));
     html += row('Version de l\'appli', SCANNER_VERSION + ' <span style="color:var(--ink3)">(doit être la même sur tous les ordinateurs)</span>');
+    try {
+      const lsMb = _storageUsage() / 1048576, bigMb = (window.BigStore ? BigStore.bytes() : 0) / 1048576;
+      const pct = Math.round(lsMb / 5 * 100);
+      html += row('Stockage de cet appareil', '<span class="' + (pct >= 85 ? 'sh-bad' : pct >= 70 ? 'sh-warn' : '') + '">' + lsMb.toFixed(2) + ' Mo sur ~5 Mo (' + pct + ' %)</span>' +
+        (window.BigStore && BigStore.isOn() ? ' · liste des produits en grand stockage ✅ (' + bigMb.toFixed(2) + ' Mo)' : ' · <span class="sh-warn">grand stockage indisponible</span>'));
+    } catch(e){}
     html += row('Connexion internet', navigator.onLine ? '<span class="sh-ok">oui</span>' : '<span class="sh-bad">non</span>');
     body.innerHTML = html;
   }
@@ -8635,7 +8742,10 @@ function loadScanQueue(){
   catch(e){ _scanPushQueue = []; }
 }
 function saveScanQueue(){
-  localStorage.setItem('scan_push_queue', JSON.stringify(_scanPushQueue));
+  // 18 déc : stockage plein → la file reste en mémoire et part dès qu'internet
+  // répond ; on prévient au lieu de casser la vente.
+  try { localStorage.setItem('scan_push_queue', JSON.stringify(_scanPushQueue)); }
+  catch(e){ try { _onSaveFailure(e); } catch(x){} }
   // when did the queue last go from empty to waiting? (for the sync status card)
   try {
     if(_scanPushQueue.length){ if(!localStorage.getItem('bc_queue_since')) localStorage.setItem('bc_queue_since', new Date().toISOString()); }
